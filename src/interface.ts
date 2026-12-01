@@ -389,7 +389,7 @@ export function renderInspector(){
    (enabled?'<div class="fields-two">'+
     selectionField('To target edge','anchorTarget'+side,[[side,side],[other,other]],sourceEdge(e,side))+
     field('Offset ('+unit+')','anchorOffset'+side,dimensionValue(actualOffset),'number','step="any"')+
-    '</div>':'')+'</div>';
+    '</div>'+checkbox('Ignore offset if target is invisible','anchorIgnoreOffsetWhenHidden'+side,e['anchorIgnoreOffsetWhenHidden'+side]===true):'')+'</div>';
  }).join('');
  panes.layout+=fold('anchor-edges','Element anchoring',
   selectionField('Anchor to element','anchorTargetId',[['','None'],...possibleTargets.map(item=>[item.id,item.name])],targetId)+

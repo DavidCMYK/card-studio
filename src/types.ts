@@ -33,6 +33,9 @@ export interface CardElement {
   /** Signed edge offsets from the linked text rectangle, in design pixels. */
   anchorOffsetLeft?: number; anchorOffsetRight?: number;
   anchorOffsetTop?: number; anchorOffsetBottom?: number;
+  /** Optional per-edge offset suppression while the anchor target is invisible. */
+  anchorIgnoreOffsetWhenHiddenLeft?: boolean; anchorIgnoreOffsetWhenHiddenRight?: boolean;
+  anchorIgnoreOffsetWhenHiddenTop?: boolean; anchorIgnoreOffsetWhenHiddenBottom?: boolean;
   shape: 'rect' | 'ellipse'; radius: number;
   fillMode: 'none' | 'solid' | 'gradient';
   fill1: string; fill2: string; gradientAngle: number;

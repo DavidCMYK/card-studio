@@ -90,6 +90,15 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   const v=Number.isFinite(result)?result:fallback;memo.set(k,v);return v;
  }
  const source=(e:CardElement)=>{const target=elements.get(anchorTargetId(e));return target&&target.id!==e.id?target:undefined;};
+ // Visibility affects the applied offset only; never modify its saved value
+ // or substitute a different target rectangle.
+ const appliedOffset=(e:CardElement,target:CardElement,sideEdge:Edge):number|undefined=>{
+  const saved=e['anchorOffset'+sideEdge];
+  const raw=original.get(target.id);
+  if(Number.isFinite(saved)&&e['anchorIgnoreOffsetWhenHidden'+sideEdge]===true&&raw&&
+    !frameChildVisible(raw,ci,mode,template,side))return 0;
+  return saved;
+ };
  const flags=(e:CardElement,a:Axis)=>source(e)?[!!e['anchor'+nearEdge(a)],!!e['anchor'+farEdge(a)]]:[false,false];
  const region=(e:CardElement,a:Axis)=>a==='x'?e.regionAlignX:e.regionAlignY;
  // A frame fits the extent of its visible, independently positioned
@@ -114,7 +123,7 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   const [first,last]=flags(e,a),target=source(e);
   if(first&&last&&target){
    const f=nearEdge(a),l=farEdge(a);
-   const fo=e['anchorOffset'+f],lo=e['anchorOffset'+l];
+   const fo=appliedOffset(e,target,f),lo=appliedOffset(e,target,l);
    // Missing offsets mean "keep the stored size"; the inspector captures
    // both offsets when enabling the anchors.
    if(!Number.isFinite(fo)||!Number.isFinite(lo))return intrinsicSize(e,a);
@@ -142,7 +151,7 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   const [first,last]=flags(e,a),target=source(e);
   if(!target||(!first&&!last))return base;
   const chosen=first?nearEdge(a):farEdge(a);
-  const saved=e['anchorOffset'+chosen];
+  const saved=appliedOffset(e,target,chosen);
   if(!Number.isFinite(saved))return base;
   return targetEdge(target,a,sourceEdge(e,chosen),p,forFit)+saved!-(first?0:size(e,a));
  };

@@ -227,3 +227,99 @@ test('editor and PNG renderer use the same geometry for an anchored text box',as
    'PNG text bounds must match the preview');
  }finally{global.document=prev}
 });
+
+
+test('conditional anchor offsets are independent per edge, restored when visible and never changed in saved data',()=>{
+ const {state,text,shape}=setup();
+ shape.anchorTargetId=text.id;
+ Object.assign(shape,{anchorLeft:true,anchorRight:true,anchorTop:true,anchorBottom:true,
+  anchorOffsetLeft:-5,anchorOffsetRight:9,anchorOffsetTop:-7,anchorOffsetBottom:11});
+ text.autoWidth=false;text.autoHeight=false;
+ shape.anchorIgnoreOffsetWhenHiddenLeft=true;shape.anchorIgnoreOffsetWhenHiddenBottom=true;
+ state.mode='cards';state.cards[0].values[text.id]='Present';
+ state.cards.push({...structuredClone(state.cards[0]),id:'blank-anchor',values:{[text.id]:''}});
+ const visible=elementGeometry(shape,0,'cards'),blank=elementGeometry(shape,1,'cards');
+ const source=elementGeometry(text,1,'cards');
+ near(visible.x,source.x-5);near(visible.w,source.w+14);
+ near(visible.y,source.y-7);near(visible.h,source.h+18);
+ near(blank.x,source.x);near(blank.w,source.w+9);
+ near(blank.y,source.y-7);near(blank.h,source.h+7);
+ state.cards[1].values[text.id]='Present again';
+ assert.deepEqual(elementGeometry(shape,1,'cards'),visible);
+ assert.deepEqual([shape.anchorOffsetLeft,shape.anchorOffsetRight,shape.anchorOffsetTop,shape.anchorOffsetBottom],[-5,9,-7,11]);
+});
+
+test('a zero-height optional text target collapses its enabled gap only; a blank visible target retains it',()=>{
+ const {state,text,shape}=setup();
+ text.autoHeight=true;text.valign='top';
+ Object.assign(shape,{anchorTargetId:text.id,anchorTop:true,anchorTargetTop:'Bottom',anchorOffsetTop:12,anchorIgnoreOffsetWhenHiddenTop:true});
+ state.mode='cards';state.cards[0].values[text.id]='';
+ const g=elementGeometry(text,0,'cards');
+ near(g.h,0);near(elementGeometry(shape,0,'cards').y,g.y);
+ text.invisibleIfEmpty=false;
+ near(elementGeometry(shape,0,'cards').y,g.y+12);
+ text.invisibleIfEmpty=true;
+ state.cards[0].overrides[shape.id]={anchorIgnoreOffsetWhenHiddenTop:false};
+ near(elementGeometry(shape,0,'cards').y,g.y+12);
+ assert.equal(shape.anchorIgnoreOffsetWhenHiddenTop,true);
+});
+
+test('bottom and right offset suppression follows an invisible target inside a hidden frame',()=>{
+ const {state,text,shape}=setup();
+ const frame=model.makeElement('frame',{x:0,y:0,autoHeight:false,autoWidth:false,hidden:true});
+ state.template.elements.push(frame);text.parentId=frame.id;
+ Object.assign(shape,{anchorTargetId:text.id,anchorRight:true,anchorBottom:true,anchorOffsetRight:8,anchorOffsetBottom:-6,
+  anchorIgnoreOffsetWhenHiddenRight:true,anchorIgnoreOffsetWhenHiddenBottom:true});
+ const source=elementGeometry(text,0,'template'),follower=elementGeometry(shape,0,'template');
+ near(follower.x+follower.w,source.x+source.w);
+ near(follower.y+follower.h,source.y+source.h);
+ frame.hidden=false;
+ const visible=elementGeometry(shape,0,'template');
+ near(visible.x+visible.w,source.x+source.w+8);
+ near(visible.y+visible.h,source.y+source.h-6);
+});
+
+test('conditional offset follows linked image and shape visibility, including explicit hidden state',()=>{
+ const {state,text,image,shape}=setup();
+ image.linkedTextId=text.id;image.anchorTargetId='';
+ Object.assign(shape,{anchorTargetId:image.id,anchorLeft:true,anchorTargetLeft:'Right',anchorOffsetLeft:10,anchorIgnoreOffsetWhenHiddenLeft:true});
+ state.mode='cards';state.cards[0].values[text.id]='';
+ const source=elementGeometry(image,0,'cards');
+ near(elementGeometry(shape,0,'cards').x,source.x+source.w);
+ state.cards[0].values[text.id]='Visible';
+ near(elementGeometry(shape,0,'cards').x,source.x+source.w+10);
+ state.cards[0].overrides[image.id]={hidden:true};
+ near(elementGeometry(shape,0,'cards').x,source.x+source.w);
+});
+
+test('fitted frame removes gap for blank leading text through ordinary sibling anchors',()=>{
+ const {state}=setup(),t=state.template;
+ const frame=model.makeElement('frame',{x:10,y:15,w:180,h:1,autoHeight:true});
+ const first=model.makeElement('text',{parentId:frame.id,x:0,y:0,w:180,h:1,autoHeight:true,valign:'top',text:'Optional'});
+ const next=model.makeElement('text',{parentId:frame.id,x:0,y:30,w:180,h:1,autoHeight:true,valign:'top',text:'Body',
+  anchorTargetId:first.id,anchorTop:true,anchorTargetTop:'Bottom',anchorOffsetTop:12,anchorIgnoreOffsetWhenHiddenTop:true});
+ t.elements=[frame,first,next];
+ state.mode='cards';state.cards[0].values[first.id]='';state.cards[0].values[next.id]='Body';
+ let a=elementGeometry(first,0,'cards'),b=elementGeometry(next,0,'cards'),f=elementGeometry(frame,0,'cards');
+ near(b.y,f.y);near(f.h,b.h);
+ state.cards[0].values[first.id]='Optional';
+ a=elementGeometry(first,0,'cards');b=elementGeometry(next,0,'cards');f=elementGeometry(frame,0,'cards');
+ near(b.y,a.y+a.h+12);near(f.h,a.h+12+b.h);
+});
+
+test('inspector provides a conditional offset checkbox per enabled anchor',()=>{
+ const {state,text,shape}=setup();shape.anchorTargetId=text.id;shape.anchorLeft=true;shape.anchorBottom=true;
+ state.selected=shape.id;
+ const nodes=new Map(),old=global.document;
+ const get=key=>{if(!nodes.has(key))nodes.set(key,{innerHTML:'',textContent:'',style:{},classList:{toggle(){}}});return nodes.get(key);};
+ global.document={querySelector:get,createElement(){return {getContext(){return null;}}}};
+ try{
+  renderInspector();let html=get('#inspector').innerHTML;
+  assert.match(html,/data-prop="anchorIgnoreOffsetWhenHiddenLeft"/);
+  assert.match(html,/data-prop="anchorIgnoreOffsetWhenHiddenBottom"/);
+  assert.doesNotMatch(html,/data-prop="anchorIgnoreOffsetWhenHiddenTop"/);
+  patchElement(shape.id,{anchorIgnoreOffsetWhenHiddenLeft:true});
+  renderInspector();html=get('#inspector').innerHTML;
+  assert.match(html,/data-prop="anchorIgnoreOffsetWhenHiddenLeft" checked/);
+ }finally{global.document=old;}
+});
