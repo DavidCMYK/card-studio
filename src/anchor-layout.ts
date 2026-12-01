@@ -36,7 +36,7 @@ const fitAxis=(e:CardElement,axis:Axis)=>e.kind==='frame'&&e[fitKey(axis)]===tru
 function frameChildVisible(raw:CardElement,ci:number,mode:'template'|'cards',template:CardTemplate,side:CardSide):boolean{
  const e=effective(raw,ci,mode);
  return visibleOnCard(raw,ci,mode,template,side)&&(e.kind!=='text'||e.invisibleIfEmpty===false||
-  (mode==='cards'?cardTextValue(raw,ci):String(e.text??'')).trim()!=='');
+  (mode==='cards'?cardTextValue(e,ci):String(e.text??'')).trim()!=='');
 }
 /** The hierarchy and active anchor links must not introduce recursive
  * position dependencies. Fit-to-content dimensions are checked separately
@@ -101,11 +101,34 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
  };
  const flags=(e:CardElement,a:Axis)=>source(e)?[!!e['anchor'+nearEdge(a)],!!e['anchor'+farEdge(a)]]:[false,false];
  const region=(e:CardElement,a:Axis)=>a==='x'?e.regionAlignX:e.regionAlignY;
- // A frame fits the extent of its visible, independently positioned
- // children; the order of those children cannot change the extent.
+ // Only explicit anchors to the parent or an external reference require
+ // the saved frame origin. Ordinary local coordinates and sibling links
+ // can be translated together, including links through invisible siblings.
+ const needsOrigin=(e:CardElement,p:CardElement,a:Axis,seen=new Set<string>()):boolean=>{
+  if(seen.has(e.id))return false;
+  seen.add(e.id);
+  const follows=(target:CardElement|undefined):boolean=>!target||parent(target)?.id!==p.id||needsOrigin(target,p,a,seen);
+  const align=region(e,a);
+  if(align&&align!=='none'){
+   const boundary=(which:Edge)=>{
+    const target=elements.get(e['region'+which+'Id']||''),raw=target&&original.get(target.id);
+    return target&&raw&&target.id!==e.id&&frameChildVisible(raw,ci,mode,template,side)?target:undefined;
+   };
+   return follows(boundary(nearEdge(a)))||(align!=='start'&&follows(boundary(farEdge(a))));
+  }
+  const [first,last]=flags(e,a);
+  if((first||last)&&Number.isFinite(e['anchorOffset'+(first?nearEdge(a):farEdge(a))]))return follows(source(e));
+  return false;
+ };
+ // Fit the union of visible child bounds, not the original coordinate
+ // origin. Otherwise a hidden leading/trailing child can leave blank space
+ // even though its rectangle is no longer included in the calculation.
  const extent=(p:CardElement,a:Axis)=>{
-  const bounds=children(p).map(c=>{const start=fitPosition(c,a);return {start,end:start+size(c,a)};});
-  return {min:Math.min(0,...bounds.map(b=>b.start)),max:Math.max(0,...bounds.map(b=>b.end))};
+  const items=children(p);
+  if(!items.length)return {min:0,max:0};
+  const bounds=items.map(c=>{const start=fitPosition(c,a);return {start,end:start+size(c,a)};});
+  const min=Math.min(...bounds.map(b=>b.start)),max=Math.max(...bounds.map(b=>b.end));
+  return items.some(c=>needsOrigin(c,p,a))?{min:Math.min(0,min),max:Math.max(0,max)}:{min,max};
  };
  const intrinsicSize=(e:CardElement,a:Axis):number=>scalar(e,'intrinsic-'+a,()=>{
   if(e.kind==='text'){

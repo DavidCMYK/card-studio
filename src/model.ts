@@ -213,13 +213,13 @@ export function visibleOnCard(raw:CardElement,cardIndex:number,mode:'template'|'
   const e=eff(r),next=new Set(seen);next.add(r.id);
   if(e.hidden||!isExported(r)||!isExported(e))return false;
   if(e.kind==='text')return (mode==='template'&&!r.parentId)||e.invisibleIfEmpty===false||
-   (mode==='cards'?cardTextValue(r,cardIndex):String(e.text??'')).trim()!=='';
+   (mode==='cards'?cardTextValue(e,cardIndex):String(e.text??'')).trim()!=='';
   if(e.kind==='frame'&&e.invisibleIfEmpty!==false)
    return all.some(child=>child.parentId===r.id&&basic(child,next));
   if((e.kind==='shape'||e.kind==='image')&&e.linkedTextId){
    const source=all.find(item=>item.id===e.linkedTextId&&item.kind==='text');
    if(source){const t=eff(source);return frameAncestorsVisible(source,template,cardIndex,mode)&&!t.hidden&&(mode==='template'||(isExported(source)&&isExported(t)))&&(t.invisibleIfEmpty===false||
-    (mode==='cards'?cardTextValue(source,cardIndex):String(t.text??'')).trim()!=='');}
+    (mode==='cards'?cardTextValue(t,cardIndex):String(t.text??'')).trim()!=='');}
   }
   return true;
  };

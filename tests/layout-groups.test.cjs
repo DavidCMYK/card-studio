@@ -84,3 +84,58 @@ test('obsolete stacking preferences are discarded without touching positions or 
   assert.equal(Object.hasOwn(s.cards[0].overrides[frame.id],key),false);
  }
 });
+
+
+test('fit width and height exclude leading or trailing hidden children and the unused coordinate origin',()=>{
+ const {s,t,frame,a,b}=setup();
+ frame.regionAlignY='none';frame.autoWidth=true;frame.autoHeight=true;
+ Object.assign(frame,{framePaddingLeft:3,framePaddingRight:5,framePaddingTop:7,framePaddingBottom:9});
+ Object.assign(a,{kind:'shape',x:10,y:15,w:40,h:30,autoWidth:false,autoHeight:false,anchorTargetId:'',anchorBottom:false});
+ Object.assign(b,{kind:'shape',x:80,y:100,w:60,h:50,autoWidth:false,autoHeight:false});
+ s.mode='cards';
+ let f=elementGeometry(frame),ar=elementGeometry(a),br=elementGeometry(b);
+ near(f.w,8+140-10);near(f.h,16+150-15);
+ near(ar.x,f.x+3);near(ar.y,f.y+7);
+ near(br.x-ar.x,70);near(br.y-ar.y,85);
+ s.cards[0].overrides[a.id]={hidden:true};
+ f=elementGeometry(frame);br=elementGeometry(b);
+ near(f.w,68);near(f.h,66);near(br.x,f.x+3);near(br.y,f.y+7);
+ s.cards[0].overrides[a.id]={hidden:false};s.cards[0].overrides[b.id]={hidden:true};
+ f=elementGeometry(frame);ar=elementGeometry(a);
+ near(f.w,48);near(f.h,46);near(ar.x,f.x+3);near(ar.y,f.y+7);
+ assert.deepEqual([a.x,a.y,b.x,b.y],[10,15,80,100]);
+});
+
+test('a frame centered within boundaries fits only visible body text even when the remaining box has a positive local offset',()=>{
+ const {s,t,frame,a,b}=setup();
+ Object.assign(a,{anchorTargetId:'',anchorBottom:false,y:20});
+ b.y=120;s.mode='cards';s.cards[0].values[a.id]='';s.cards[0].values[b.id]='Body';
+ const f=elementGeometry(frame),r=elementGeometry(b),title=elementGeometry(t.elements[0]);
+ near(f.h,r.h);near(r.y,f.y);
+ near(r.y+r.h/2,(title.y+title.h+10+model.px(t.height,t.unit,t.dpi)-20)/2);
+});
+
+test('fitting a frame excludes fixed-size invisible anchor targets but preserves the visible sibling relationship',()=>{
+ const {s,frame,a,b}=setup();frame.regionAlignY='none';
+ Object.assign(a,{autoHeight:false,anchorTargetId:'',anchorBottom:false,y:20,h:40});
+ Object.assign(b,{autoHeight:false,h:50,anchorTargetId:a.id,anchorTop:true,anchorTargetTop:'Bottom',anchorOffsetTop:12,anchorIgnoreOffsetWhenHiddenTop:true});
+ s.mode='cards';s.cards[0].values[a.id]='';s.cards[0].values[b.id]='Body';
+ let f=elementGeometry(frame),r=elementGeometry(b),target=elementGeometry(a);
+ near(f.h,r.h);near(r.y,f.y);near(r.y,target.y+target.h);
+ s.cards[0].values[a.id]='Visible';
+ f=elementGeometry(frame);r=elementGeometry(b);target=elementGeometry(a);
+ near(f.h,40+12+50);near(target.y,f.y);near(r.y,target.y+40+12);
+});
+
+test('fit bounds use the effective per-card text value when no spreadsheet cell exists',()=>{
+ const {s,frame,a,b}=setup();frame.regionAlignY='none';
+ Object.assign(a,{anchorTargetId:'',anchorBottom:false,autoHeight:false,y:0,h:40});
+ Object.assign(b,{autoHeight:false,y:80,h:50});
+ s.mode='cards';delete s.cards[0].values[a.id];delete s.cards[0].values[b.id];
+ s.cards[0].overrides[a.id]={text:''};
+ assert.equal(model.visibleOnCard(a,0,'cards'),false);
+ near(elementGeometry(frame).h,50);
+ s.cards[0].overrides[a.id]={text:'Present'};
+ assert.equal(model.visibleOnCard(a,0,'cards'),true);
+ near(elementGeometry(frame).h,130);
+});
