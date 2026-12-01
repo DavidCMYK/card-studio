@@ -44,7 +44,7 @@ function copyElement(cut = false): boolean {
     // Retain the original ID in the clipboard so card-specific spreadsheet values
     // and overrides still refer to this element when it is pasted back.
     // Cutting a frame moves its entire subtree and keeps references intact for a paste back.
-    for(let i=all.length-1;i>=0;i--)if(ids.has(all[i].id))all.splice(i,1);
+    if(!removeTemplateElement(el.id,'cut'))return false;
     S.selected = null;
     repaint();
   }

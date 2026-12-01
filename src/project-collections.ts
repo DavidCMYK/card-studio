@@ -42,12 +42,27 @@ export function createTemplate(source?:CardTemplate):CardTemplate{
 /** Delete an element from the authoritative shared template. Do not replace
  * S.template.elements with a new array: S.template is an alias to templates[],
  * and replacing that array in the wrong object can leave XLSX columns stale. */
-export function removeTemplateElement(id:string):boolean{
+export function removeTemplateElement(id:string,operation:'delete'|'cut'='delete'):boolean{
  if(S.mode!=='template'||!id)return false;
  const template=templateById(S.selectedTemplateId);
  if(!template)return false;
  const index=template.elements.findIndex(element=>element.id===id);
  if(index<0)return false;
+ if(operation==='cut'){
+  // Cut moves the complete subtree. Keep external references and card data
+  // intact so that pasting it back restores the original relationships.
+  const ids=new Set([id]);
+  let changed=true;
+  while(changed){
+   changed=false;
+   for(const e of template.elements)if(e.parentId&&ids.has(e.parentId)&&!ids.has(e.id)){
+    ids.add(e.id);changed=true;
+   }
+  }
+  for(let i=template.elements.length-1;i>=0;i--)
+   if(ids.has(template.elements[i].id))template.elements.splice(i,1);
+  return true;
+ }
  // Deleting a frame ungroups its direct children rather than deleting artwork.
  const removed=template.elements[index],parent=parentFrame(removed,template);
  const children=template.elements.filter(e=>e.parentId===id).map(e=>({e,r:elementGeometry(e,0,'template',template)}));
