@@ -2,6 +2,11 @@ const vm=require('vm'),fs=require('fs'),path=require('path');const JSZip=require
 let lastBlob=null,downloads=[];class MockEl{constructor(id){this.id=id;this.style={};this.dataset={};this.attrs={};this.children=[];this.files=[];this.classList={add(){},remove(){},toggle(){}};this.innerHTML='';this.textContent='';this.value='';this.disabled=false;this.listeners={};}addEventListener(type,handler){(this.listeners[type]??=[]).push(handler)}emit(type,event){for(const fn of this.listeners[type]??[])fn(event)}click(){}append(){}remove(){}setAttribute(k,v){this.attrs[k]=v}closest(){return null}}
 const nodes=new Map();const get=s=>{if(!nodes.has(s))nodes.set(s,new MockEl(s));return nodes.get(s)};
 const document={querySelector:get,querySelectorAll(){return[]},createElement(tag){return new MockEl(tag)},listeners:{},addEventListener(type,handler){(this.listeners[type]??=[]).push(handler)},body:{append(){}},activeElement:{tagName:'BODY'}};
+// Dispatch all listeners, as the browser does. The Layers drag handler and
+// the canvas editor both listen for document-level pointer/keyboard events.
+function dispatchDocument(type,event){
+ for(const listener of [...(document.listeners[type]||[])])listener(event);
+}
 const window={addEventListener(){},queryLocalFonts:null};
 const URL={createObjectURL(blob){lastBlob=blob;return 'blob:local'},revokeObjectURL(){}};
 const sandbox={document,window,URL,Blob,JSZip,console,Image:class{},setTimeout:(fn,ms)=>{const t=setTimeout(fn,ms);t.unref();return t},clearTimeout,confirm(){return true},alert:console.log,prompt(){return 'Set'},structuredClone,Math,Date};
@@ -22,16 +27,16 @@ if(state.selected!==bg.id||!get('#inspector').innerHTML.includes('Card backgroun
 get('#canvasOuter').emit('pointerdown',{button:0,target:detachedTarget,composedPath(){return [detachedTarget,get('#stage'),get('#canvasOuter')]}});
 if(state.selected!==bg.id)throw Error('Stage click deselected on bubble after DOM was replaced');
 state.mode='cards';
-document.listeners.click[0]({target:{closest(selector){return selector==='[data-action]'?{dataset:{action:'card-setup'}}:null}},stopPropagation(){}});
+dispatchDocument('click',{target:{closest(selector){return selector==='[data-action]'?{dataset:{action:'card-setup'}}:null}},stopPropagation(){}});
 if(state.mode!=='template'||state.selected!==null||!get('#inspector').innerHTML.includes('Card dimensions'))throw Error('Card setup toolbar button failed');
 // Resize handles exist on every edge/corner, and top-left resize adjusts position and size.
 state.selected=bg.id;
 const bgW=bg.w,bgH=bg.h;
 get('#stage').emit('pointerdown',{button:0,target:{closest(selector){if(selector==='.element')return {dataset:{id:bg.id}};if(selector==='[data-handle]')return {dataset:{handle:'nw'}};return null}},clientX:100,clientY:100,preventDefault(){}});
 const moveX=100-(10*state.zoom),moveY=100-(12*state.zoom);
-document.listeners.pointermove[0]({clientX:moveX,clientY:moveY});
+dispatchDocument('pointermove',{clientX:moveX,clientY:moveY});
 if(Math.abs(bg.x+10)>.002||Math.abs(bg.y+12)>.002||Math.abs(bg.w-bgW-10)>.002||Math.abs(bg.h-bgH-12)>.002)throw Error('Top-left resize handle did not adjust x/y/w/h');
-document.listeners.pointerup[0]({});
+dispatchDocument('pointerup',{});
 
 // Regression: fit image resize must not accumulate deltas from mutated geometry;
 // reversing mouse movement in one gesture must instantly reverse the size.
@@ -42,7 +47,7 @@ const startResize=(handle)=>get('#stage').emit('pointerdown',{
   button:0,target:{closest(sel){return sel==='.element'?{dataset:{id:artwork.id}}:sel==='[data-handle]'?{dataset:{handle}}:null}},
   clientX:300,clientY:300,preventDefault(){}
 });
-const moveResize=(dx,dy)=>document.listeners.pointermove[0]({clientX:300+dx*state.zoom,clientY:300+dy*state.zoom});
+const moveResize=(dx,dy)=>dispatchDocument('pointermove',{clientX:300+dx*state.zoom,clientY:300+dy*state.zoom});
 startResize('se');
 moveResize(-40,-30);
 if(!(artwork.w<160&&artwork.h<120))throw Error('First fit resize did not shrink');
@@ -50,23 +55,23 @@ moveResize(32,24);
 if(!(artwork.w>160&&artwork.h>120))throw Error('Reversing fit resize did not enlarge');
 moveResize(0,0);
 if(Math.abs(artwork.w-160)>.002||Math.abs(artwork.h-120)>.002)throw Error('Fit resize did not return to its original size');
-document.listeners.pointerup[0]({});
+dispatchDocument('pointerup',{});
 startResize('se');
 moveResize(32,24);
 moveResize(-40,-30);
 if(!(artwork.w<160&&artwork.h<120))throw Error('Enlarge then shrink did not reverse');
-document.listeners.pointerup[0]({});
+dispatchDocument('pointerup',{});
 Object.assign(artwork,{imageFit:'stretch',w:160,h:120});
 startResize('e');
 moveResize(25,0);
 if(Math.abs(artwork.w-185)>.002||Math.abs(artwork.h-120)>.002)throw Error('Free width handle did not follow pointer');
 moveResize(-25,0);
 if(Math.abs(artwork.w-135)>.002)throw Error('Side handle reversed with incorrect rate');
-document.listeners.pointerup[0]({});
+dispatchDocument('pointerup',{});
 
 // Copy creates an independent template layer with all element properties intact.
 state.mode='template';
-const keyboard=(key,extra={})=>{let prevented=false;document.listeners.keydown[0]({key,ctrlKey:true,metaKey:false,altKey:false,shiftKey:false,preventDefault(){prevented=true},...extra});return prevented};
+const keyboard=(key,extra={})=>{let prevented=false;dispatchDocument('keydown',{key,ctrlKey:true,metaKey:false,altKey:false,shiftKey:false,preventDefault(){prevented=true},...extra});return prevented};
 const selectedTitle=state.template.elements.find(e=>e.name==='Card Title');
 state.selected=selectedTitle.id;
 if(!keyboard('c'))throw Error('Ctrl+C not handled');
@@ -97,7 +102,7 @@ const editA=state.template.elements.find(x=>x.name==='Card Title');
 const editB=state.template.elements.find(x=>x.name==='Description');
 const selectEdit=(el)=>{
  get('#stage').emit('pointerdown',{button:0,target:{closest(selector){return selector==='.element'?{dataset:{id:el.id}}:null}},clientX:0,clientY:0,preventDefault(){}});
- document.listeners.pointerup[0]({});
+ dispatchDocument('pointerup',{});
 };
 selectEdit(editA);
 if(!get('#inspector').innerHTML.includes(`data-edit-owner="${editA.id}" data-edit-mode="template" data-edit-card="0" data-prop="x"`))throw Error('Inspector does not bind fields to their original element');
