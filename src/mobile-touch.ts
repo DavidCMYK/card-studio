@@ -2,6 +2,7 @@ import {S,templateEl,effective,sizePx,clamp} from './model';
 import type {CardElement} from './types';
 import {$} from './dom';
 import {renderStage} from './preview';
+import {stagePointerElement} from './stage-hit';
 import {renderInspector,renderLeft,patchElement,refreshHistoryButtons} from './interface';
 import {checkpoint} from './history';
 import {elementGeometry} from './anchor-layout';
@@ -36,7 +37,7 @@ export function installMobileGestures(refresh:()=>void,manualZoom:()=>void){
   e.preventDefault();try{outer.setPointerCapture(e.pointerId)}catch{}
   points.set(e.pointerId,p(e));
   const target=e.target as HTMLElement;
-  const element=target.closest('.element') as HTMLElement|null;
+  const element=stagePointerElement(stage,target,e.clientX,e.clientY,S.selected);
   if(points.size>=2){
    const pair=[...points.values()];pinchDistance=dist(pair[0],pair[1]);pinchZoom=S.zoom;
    const center=middle(pair[0],pair[1]),rect=stage.getBoundingClientRect();

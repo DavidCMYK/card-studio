@@ -38,6 +38,23 @@ dispatchDocument('pointermove',{clientX:moveX,clientY:moveY});
 if(Math.abs(bg.x+10)>.002||Math.abs(bg.y+12)>.002||Math.abs(bg.w-bgW-10)>.002||Math.abs(bg.h-bgH-12)>.002)throw Error('Top-left resize handle did not adjust x/y/w/h');
 dispatchDocument('pointerup',{});
 
+// An overlapping foreground element must not steal a drag from the selection.
+const moveTitle=state.template.elements.find(e=>e.name==='Card Title');
+const foreground=state.template.elements.find(e=>e.name==='Description');
+const selectedNode={dataset:{id:moveTitle.id},classList:{contains(){return false;}},
+ getBoundingClientRect(){return {left:20,top:20,right:220,bottom:80,width:200,height:60}}};
+const foregroundNode={dataset:{id:foreground.id}};
+const stageNode=get('#stage');
+stageNode.querySelector=selector=>selector==='.element.selected'?selectedNode:null;
+state.selected=moveTitle.id;
+const oldTitle={x:moveTitle.x,y:moveTitle.y},oldForeground={x:foreground.x,y:foreground.y};
+stageNode.emit('pointerdown',{button:0,target:{closest(selector){return selector==='.element'?foregroundNode:null}},clientX:40,clientY:40,preventDefault(){}});
+dispatchDocument('pointermove',{clientX:40+10*state.zoom,clientY:40+8*state.zoom});
+dispatchDocument('pointerup',{});
+if(state.selected!==moveTitle.id||moveTitle.x!==oldTitle.x+10||moveTitle.y!==oldTitle.y+8||foreground.x!==oldForeground.x||foreground.y!==oldForeground.y)
+ throw Error('Overlapping layer stole the selected element drag');
+Object.assign(moveTitle,oldTitle);delete stageNode.querySelector;
+
 // Regression: fit image resize must not accumulate deltas from mutated geometry;
 // reversing mouse movement in one gesture must instantly reverse the size.
 const artwork = state.template.elements.find(e => e.name === 'Artwork');

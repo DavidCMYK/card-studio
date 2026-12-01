@@ -3,6 +3,7 @@ import {openNewProjectDialog} from './new-project';
 import {createTemplate,deleteTemplate,newCardSet,deleteCardSet,assignSetTemplate,moveCardToSet,uniqueTemplateName,uniqueCardSetName,removeTemplateElement} from './project-collections';
 import { $ , toast } from './dom';
 import { renderStage } from './preview';
+import {stagePointerElement} from './stage-hit';
 import { repaint, renderInspector, renderLeft, openSidebarSection, renderCardControl, chooseCard, patchElement, addElement, updateDimensionReadouts, setKnownFonts, baseFonts, refreshHistoryButtons, selectInspectorTab, filterCardData, showDiscoveredFonts, toggleFontBrowser, closeFontBrowser, filterFontBrowser, toggleFrameLayer, expandFrameLayer } from './interface';
 import { imageCache, cacheImage, getImageData, setImageUpdateHandler, imageScreenOffset, imageOffsetPatch } from './image-sets';
 import { exportPNG, exportAll, exportTrimmedPNG,exportBacks,exportFrontsAndBacks } from './png-export';
@@ -469,7 +470,7 @@ stage.addEventListener('pointerdown',e=>{
  cancelSelectionRedraw();
  const now=Date.now(),previous=lastEditPointer;
  const rapid=!!previous&&now-previous.at<490&&Math.hypot(previous.x-e.clientX,previous.y-e.clientY)<24;
- const node=e.target.closest('.element');
+ const node=stagePointerElement(stage,e.target as HTMLElement,e.clientX,e.clientY,S.selected);
  const id=node?.dataset.id||(rapid?previous!.id:null);
  if(!id){lastEditPointer=null;clearSelection();return}
  const raw=templateEl(id);
@@ -515,7 +516,7 @@ function onElementDoubleClick(e:MouseEvent){
  if(document.documentElement?.dataset.layout==='mobile')return;
  // The first pointerdown redraws the selected element. On some browsers the
  // second click (and dblclick) therefore targets the unchanged stage instead.
- const hit=(e.target as HTMLElement).closest?.('.element') as HTMLElement|null;
+ const hit=stagePointerElement(stage,e.target as HTMLElement,e.clientX,e.clientY,S.selected);
  const recent=lastEditPointer&&Date.now()-lastEditPointer.at<900&&
   Math.hypot(lastEditPointer.x-e.clientX,lastEditPointer.y-e.clientY)<25?lastEditPointer.id:null;
  const id=hit?.dataset.id||recent||S.selected;
