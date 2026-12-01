@@ -7,7 +7,7 @@ import type {LayerDrop,DropPlacement} from './layer-order';
 export function rowDropPlacement(isFrame:boolean,fraction:number):DropPlacement{
  return isFrame?(fraction<.25?'before':fraction>.75?'after':'inside'):(fraction<.5?'before':'after');
 }
-export function installLayerDrag(root:HTMLElement,onMoved:()=>void):void{
+export function installLayerDrag(root:HTMLElement,onMoved:()=>void,onRejected?:()=>void):void{
  type Gesture={id:string;pointer:number;template:typeof S.template;x:number;y:number;startX:number;startY:number;active:boolean;row:HTMLElement|null};
  let gesture:Gesture|null=null,marked:HTMLElement|null=null,drop:LayerDrop|null=null,raf=0,suppressUntil=0;
  const marks=['layer-drop-before','layer-drop-after','layer-drop-inside','layer-drop-root'];
@@ -78,8 +78,10 @@ export function installLayerDrag(root:HTMLElement,onMoved:()=>void):void{
   const destination=drop;clear();
   suppressUntil=performance.now()+350;
   event.preventDefault();
-  if(destination&&S.mode==='template'&&S.template===g.template&&moveLayer(g.template,g.id,destination)){
-   S.selected=g.id;onMoved();
+  if(destination&&S.mode==='template'&&S.template===g.template){
+   if(moveLayer(g.template,g.id,destination)){
+    S.selected=g.id;onMoved();
+   }else onRejected?.();
   }
  });
  document.addEventListener('pointercancel',(event:PointerEvent)=>{if(gesture?.pointer===event.pointerId)clear();});

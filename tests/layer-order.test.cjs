@@ -106,3 +106,45 @@ test('pointer drag commits a single move; touch grip capture transfer does not c
   assert.equal(target.classList.contains('layer-drop-inside'),false);
  }finally{for(const [key,value] of Object.entries(old))if(value===undefined)delete global[key];else global[key]=value;}
 });
+
+
+test('a root layer may enter a frame that references it when the actual anchor dependencies are not circular',()=>{
+ const {t,a,b,f}=setup();
+ // A is anchored horizontally to an independent canvas element.
+ Object.assign(a,{anchorTargetId:b.id,anchorLeft:true,anchorOffsetLeft:12});
+ // The frame follows A on the same axis. A does not require the frame's
+ // horizontal position, and neither has an anchor on the vertical axis.
+ Object.assign(f,{anchorTargetId:a.id,anchorLeft:true,anchorOffsetLeft:4});
+ const before=elementGeometry(a);
+ const drop={targetId:f.id,placement:'inside'};
+ assert.equal(canDropLayer(t,a.id,drop),true);
+ assert.equal(moveLayer(t,a.id,drop),true);
+ assert.equal(a.parentId,f.id);
+ assert.deepEqual(elementGeometry(a),before);
+ assert.equal(f.anchorTargetId,a.id);
+ assert.equal(a.anchorTargetId,b.id);
+});
+
+test('a frame may accept another root layer when it already references an independently anchored child',()=>{
+ const {t,a,b,f,c,d}=setup();
+ Object.assign(c,{anchorTargetId:b.id,anchorLeft:true,anchorOffsetLeft:5});
+ Object.assign(f,{anchorTargetId:c.id,anchorLeft:true,anchorOffsetLeft:2});
+ const before=elementGeometry(a);
+ assert.equal(moveLayer(t,a.id,{targetId:f.id,placement:'inside'}),true);
+ assert.deepEqual(elementGeometry(a),before);
+ assert.equal(a.parentId,f.id);
+ // A depth-only move cannot be rejected because of the frame's existing
+ // anchor relationships.
+ assert.equal(moveLayer(t,a.id,{targetId:d.id,placement:'before'}),true);
+ assert.deepEqual(elementGeometry(a),before);
+});
+
+test('a drop that creates a genuine position cycle leaves membership and coordinates intact',()=>{
+ const {t,a,f}=setup();
+ Object.assign(f,{anchorTargetId:a.id,anchorLeft:true,anchorOffsetLeft:5});
+ const snapshot=JSON.stringify(t);
+ const drop={targetId:f.id,placement:'inside'};
+ assert.equal(canDropLayer(t,a.id,drop),true);
+ assert.equal(moveLayer(t,a.id,drop),false);
+ assert.equal(JSON.stringify(t),snapshot);
+});

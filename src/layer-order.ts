@@ -2,7 +2,7 @@
  * Element IDs, card data, and the authoritative elements array are retained. */
 import type {CardElement,CardTemplate} from './types';
 import {S,canParent,parentFrame,layerSiblings} from './model';
-import {elementGeometry,wouldAnchorCycle,offsetsForRect,introducesLayoutCycle,textGeometry} from './anchor-layout';
+import {elementGeometry,offsetsForRect,introducesLayoutCycle,textGeometry} from './anchor-layout';
 export type DropPlacement='before'|'after'|'inside'|'canvas';
 export type LayerDrop={targetId:string;placement:DropPlacement};
 type MovePlan={source:CardElement;parentId:string;neighbor?:CardElement;before:boolean;unchanged:boolean};
@@ -14,7 +14,9 @@ function planMove(template:CardTemplate,id:string,drop:LayerDrop):MovePlan|null{
  if(!source||drop.placement!=='canvas'&&(!target||target===source))return null;
  if(drop.placement==='inside'&&target?.kind!=='frame')return null;
  const parentId=drop.placement==='canvas'?'':drop.placement==='inside'?target!.id:parentIdOf(target!,template);
- if(!canParent(source,parentId,template)||parentId&&wouldAnchorCycle(source,parentId,0,'template',template,'front'))return null;
+ // Containment cycles are structural. Anchor dependencies are checked
+ // against the proposed geometry only when membership actually changes.
+ if(!canParent(source,parentId,template))return null;
  const prior=parentIdOf(source,template),all=layerSiblings(template.elements,parentId);
  const siblings=all.filter(e=>e.id!==id);
  let at=siblings.length;
@@ -34,8 +36,7 @@ export function canDropLayer(template:CardTemplate,id:string,drop:LayerDrop):boo
 /** Reparent only when membership changes; same-parent reorder does not touch
  * geometry. */
 export function reparentElement(template:CardTemplate,child:CardElement,id:string):boolean{
- if(parentIdOf(child,template)===id||!canParent(child,id,template)||
-   id&&wouldAnchorCycle(child,id,0,'template',template,'front'))return false;
+ if(parentIdOf(child,template)===id||!canParent(child,id,template))return false;
  const visible=elementGeometry(child,0,'template',template,'front');
  const intrinsic=child.kind==='text'?textGeometry(child,0,'template'):child;
  const parent=template.elements.find(e=>e.id===id&&e.kind==='frame');

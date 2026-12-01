@@ -236,7 +236,9 @@ async function scanFonts(){
  }
 }
 function reparent(child:import('./types').CardElement,id:string){
- if(reparentElement(S.template,child,id)&&id)expandFrameLayer(id);
+ if((child.parentId||'')===id)return;
+ if(reparentElement(S.template,child,id)){if(id)expandFrameLayer(id);}
+ else toast('Cannot move element: the resulting frame membership or anchor layout would be circular.');
 }
 function handleProp(input){const key=input.dataset.prop;if(!key)return;let v=input.type==='checkbox'?input.checked:input.value;
  if(key==='parentId'){
@@ -393,7 +395,7 @@ installLayerDrag($('#leftBody'),()=>{
  const seen=new Set<string>();
  while(parent&&!seen.has(parent.id)){seen.add(parent.id);expandFrameLayer(parent.id);parent=parentFrame(parent);}
  stopImageReposition();stopTextIsolation();repaint();
-});
+},()=>toast('Cannot move element: the resulting anchor layout would be circular.'));
 $('#cardControl').addEventListener('change',e=>{
  if(e.target.id==='cardSelector')chooseCard(Number(e.target.value));
  if(e.target.id==='cardSideSelector'){if(setCardSide(e.target.value)){repaint()}else toast('Assign a back template to this set first')}
