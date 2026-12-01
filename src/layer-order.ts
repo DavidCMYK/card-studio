@@ -2,7 +2,7 @@
  * Element IDs, card data, and the authoritative elements array are retained. */
 import type {CardElement,CardTemplate} from './types';
 import {S,canParent,parentFrame,layerSiblings} from './model';
-import {elementGeometry,wouldAnchorCycle,offsetsForRect} from './anchor-layout';
+import {elementGeometry,wouldAnchorCycle,offsetsForRect,introducesLayoutCycle} from './anchor-layout';
 import {measureElement} from './frame-layout';
 export type DropPlacement='before'|'after'|'inside'|'canvas';
 export type LayerDrop={targetId:string;placement:DropPlacement};
@@ -42,12 +42,13 @@ export function reparentElement(template:CardTemplate,child:CardElement,id:strin
  const intrinsic=measureElement(child,0,'template',template,'front');
  const parent=template.elements.find(e=>e.id===id&&e.kind==='frame');
  const origin=parent?elementGeometry(parent,0,'template',template,'front'):{x:0,y:0};
- child.parentId=id;
- child.x=visible.x-origin.x-(parent?.framePaddingLeft||0)+(child.x-intrinsic.x);
- child.y=visible.y-origin.y-(parent?.framePaddingTop||0)+(child.y-intrinsic.y);
- // Existing edge anchors become active again on the canvas. Recapture their
- // offsets at the current visual rectangle instead of snapping to stale ones.
- if(!parent)Object.assign(child,offsetsForRect(child,visible,0,'template',template,'front'));
+ const proposed={...child,parentId:id,
+  x:visible.x-origin.x-(parent?.framePaddingLeft||0)+(child.x-intrinsic.x),
+  y:visible.y-origin.y-(parent?.framePaddingTop||0)+(child.y-intrinsic.y)};
+ // Preserve the canvas rectangle for active anchors on the newly allowed axes.
+ Object.assign(proposed,offsetsForRect(proposed,visible,0,'template',template,'front'));
+ if(introducesLayoutCycle(proposed,0,'template',template,'front'))return false;
+ Object.assign(child,proposed);
  return true;
 }
 export function moveLayer(template:CardTemplate,id:string,drop:LayerDrop):boolean{

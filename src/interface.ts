@@ -2,11 +2,11 @@ import type {CardElement} from './types';
 import { S, card, templateEl, layerEls, cardExtras, isExtra, effective, actualValue, uniqName, clamp, px, fmt, sizePx, makeElement, textKinds, escapeHTML, unitFactor, exportPixels, templateExportSize, isExported, isDataExported, visibleOnCard, opacityFor, cardSetFor, syncEditorTemplate, assignedTemplate, ensureCardExtras } from './model';
 import {guideRects,displayedDistance,guidesFor} from './card-guides';
 import {guideSettingsHtml} from './guide-ui';
-import { $ } from './dom';
+import { $, toast } from './dom';
 import { renderStage } from './preview';
 import { layoutTextBox } from './text-layout';
 import {parentFrame,canParent,layerSiblings} from './model';
-import { elementGeometry, offsetsForRect, anchorEdges, hasAnchors, anchorTargetId, sourceEdge, wouldAnchorCycle } from './anchor-layout';
+import { elementGeometry, offsetsForRect, anchorEdges, hasAnchors, anchorTargetId, sourceEdge, anchorAxisAvailable, introducesLayoutCycle, proposedElementGeometry } from './anchor-layout';
 import {checkpoint,historyState} from './history';
 import {bundledFontFamilies} from './project-fonts';
 import {renderCardThumbnails} from './card-thumbnails';
@@ -347,7 +347,7 @@ export function renderInspector(){
  panes.layout+=checkbox('Lock position','locked',e.locked);
  const parent=parentFrame(raw);
  if(S.mode==='template')panes.layout+=selectionField('Parent frame','parentId',[['','None (canvas)'],...S.template.elements.filter(candidate=>candidate.kind==='frame'&&canParent(raw,candidate.id)).map(candidate=>[candidate.id,candidate.name])],raw.parentId||'');
- if(parent)panes.layout+='<div class="small">Contained in '+escapeHTML(parent.name)+'. Stacked frames control child alignment; element anchors apply when outside a frame.</div>';
+ if(parent)panes.layout+='<div class="small">Contained in '+escapeHTML(parent.name)+'. Stack direction controls that axis; anchors remain available on the other axis.</div>';
  if(raw.kind==='frame'){
   const alignments=[['start','Start'],['center','Centre'],['end','End']];
   const children=layerSiblings(S.template.elements,raw.id);
@@ -384,9 +384,10 @@ export function renderInspector(){
    `</div><div class="small" style="padding:0 0 10px">Text remains inside these clearances; the border and fill still cover the full box.</div>`);
  }
  const possibleTargets=[...S.template.elements,...(S.mode==='cards'?cardExtras(card()):[])]
-  .filter(candidate=>candidate.id!==raw.id&&!wouldAnchorCycle(e,candidate.id));
+  .filter(candidate=>candidate.id!==raw.id);
  const targetId=anchorTargetId(e);
- const anchorFields=anchorEdges.map(side=>{
+ const allowX=anchorAxisAvailable(e,'x'),allowY=anchorAxisAvailable(e,'y');
+ const anchorFields=anchorEdges.filter(side=>side==='Left'||side==='Right'?allowX:allowY).map(side=>{
   const enabled=e['anchor'+side]===true;
   const other=side==='Left'?'Right':side==='Right'?'Left':side==='Top'?'Bottom':'Top';
   const actualOffset=e['anchorOffset'+side]??offsetsForRect(e,geometry)['anchorOffset'+side]??0;
@@ -397,21 +398,21 @@ export function renderInspector(){
     field('Offset ('+unit+')','anchorOffset'+side,dimensionValue(actualOffset),'number','step="any"')+
     '</div>':'')+'</div>';
  }).join('');
- if(!parent)panes.layout+=fold('anchor-edges','Element anchoring',
+ panes.layout+=fold('anchor-edges','Element anchoring',
   selectionField('Anchor to element','anchorTargetId',[['','None'],...possibleTargets.map(item=>[item.id,item.name])],targetId)+
-  (targetId?'<div class="small" style="padding:0 0 8px">Select matching or opposite edges and set a signed offset.</div>'+anchorFields:
+  (targetId?'<div class="small" style="padding:0 0 8px">Select matching or opposite edges and set a signed offset. '+(!allowX?'Horizontal position is controlled by the parent stack. ':!allowY?'Vertical position is controlled by the parent stack. ':'')+'</div>'+anchorFields:
    '<div class="small" style="padding:0 0 8px">Choose an element to enable edge anchors.</div>'));
- if(!parent){
-  const options=[['','Canvas edge'],...possibleTargets.map(item=>[item.id,item.name])];
+ {
+  const options=[['',parent?'Parent frame edge':'Canvas edge'],...possibleTargets.map(item=>[item.id,item.name])];
   const alignments=[['none','Off'],['start','Start'],['center','Centre'],['end','End']];
   const boundary=(side,label)=>selectionField(label,'region'+side+'Id',options,e['region'+side+'Id']||'')+
    field(label+' margin ('+unit+')','region'+side+'Margin',dimensionValue(e['region'+side+'Margin']||0),'number','min="0" step="any"');
   panes.layout+=fold('region-anchors','Align within boundaries',
-   selectionField('Horizontal alignment','regionAlignX',alignments,e.regionAlignX||'none')+
-   (e.regionAlignX&&e.regionAlignX!=='none'?boundary('Left','Left boundary')+boundary('Right','Right boundary'):'')+
-   selectionField('Vertical alignment','regionAlignY',alignments,e.regionAlignY||'none')+
-   (e.regionAlignY&&e.regionAlignY!=='none'?boundary('Top','Upper boundary')+boundary('Bottom','Lower boundary'):'')+
-   '<div class="small">Uses the space between visible boundaries. A hidden boundary falls back to the canvas edge. Alignment moves the element without resizing it.</div>');
+   (allowX?selectionField('Horizontal alignment','regionAlignX',alignments,e.regionAlignX||'none')+
+   (e.regionAlignX&&e.regionAlignX!=='none'?boundary('Left','Left boundary')+boundary('Right','Right boundary'):''):'')+
+   (allowY?selectionField('Vertical alignment','regionAlignY',alignments,e.regionAlignY||'none')+
+   (e.regionAlignY&&e.regionAlignY!=='none'?boundary('Top','Upper boundary')+boundary('Bottom','Lower boundary'):''):'')+
+   '<div class="small">Uses the space between visible boundaries. A hidden boundary falls back to '+(parent?'the parent frame edge':'the canvas edge')+'. Alignment moves the element without resizing it.</div>');
  }
  if(S.mode==='template')panes.content+=field(raw.kind==='frame'?'Frame name':'Element name (spreadsheet column)','name',raw.name);
  else panes.content+=`<div class="warn">Changes here affect only <b>${escapeHTML(card()?.name)}</b>. Switch to Template to edit every card.</div>`;
@@ -524,50 +525,57 @@ export function repaint(all=true){checkpoint();if(all){renderLeft();renderCardCo
 export function patchElement(id,patch){
  const raw=templateEl(id);if(!raw)return;
  const before=effective(raw),visual=elementGeometry(raw);
- const p={...patch};
- const parent=parentFrame(raw);
- if(parent){
-  // Inspector and pointer gestures use canvas coordinates; persist local offsets.
-  const pe=effective(parent);
-  if(Object.prototype.hasOwnProperty.call(p,'x')){
-   if(!pe.frameLayout||pe.frameLayout==='free'||(pe.frameLayout==='vertical'&&pe.frameAlignX==='preserve'))p.x=before.x+(p.x-visual.x);else delete p.x;
-  }
-  if(Object.prototype.hasOwnProperty.call(p,'y')){
-   if(!pe.frameLayout||pe.frameLayout==='free'||(pe.frameLayout==='horizontal'&&pe.frameAlignY==='preserve'))p.y=before.y+(p.y-visual.y);else delete p.y;
-  }
- }
- const legacyLinkChanged=raw.kind!=='text'&&
-  Object.prototype.hasOwnProperty.call(p,'linkedTextId')&&p.linkedTextId!==before.linkedTextId&&before.anchorTargetId===undefined;
- if(legacyLinkChanged){
-  // Legacy linkedTextId remains the visibility link and old anchor fallback.
-  Object.assign(p,visual,{anchorLeft:false,anchorRight:false,anchorTop:false,anchorBottom:false,
-   anchorOffsetLeft:undefined,anchorOffsetRight:undefined,anchorOffsetTop:undefined,anchorOffsetBottom:undefined});
- }
+ const p={...patch},parent=parentFrame(raw),desired={...visual};
+ const allowX=anchorAxisAvailable(before,'x'),allowY=anchorAxisAvailable(before,'y');
+ if(!allowX)delete p.x;
+ if(!allowY)delete p.y;
+ for(const key of ['x','y','w','h'])if(Object.prototype.hasOwnProperty.call(p,key))desired[key]=p[key];
+ const legacyLinkChanged=raw.kind!=='text'&&Object.prototype.hasOwnProperty.call(p,'linkedTextId')&&p.linkedTextId!==before.linkedTextId&&before.anchorTargetId===undefined;
+ if(legacyLinkChanged)Object.assign(p,{anchorLeft:false,anchorRight:false,anchorTop:false,anchorBottom:false,
+  anchorOffsetLeft:undefined,anchorOffsetRight:undefined,anchorOffsetTop:undefined,anchorOffsetBottom:undefined});
  const after={...before,...p};
- for(const key of ['regionLeftId','regionRightId','regionTopId','regionBottomId'])if(p[key]&&wouldAnchorCycle(after,p[key]))return;
  const targetChanged=Object.prototype.hasOwnProperty.call(p,'anchorTargetId')&&p.anchorTargetId!==before.anchorTargetId;
  const anchorsChanged=anchorEdges.some(side=>Object.prototype.hasOwnProperty.call(p,'anchor'+side));
  const mappingsChanged=anchorEdges.some(side=>Object.prototype.hasOwnProperty.call(p,'anchorTarget'+side));
- if((targetChanged||anchorsChanged||mappingsChanged)&&hasAnchors(after)&&wouldAnchorCycle(after,anchorTargetId(after)))return;
+ const dependencyChanged=Object.keys(p).some(key=>key.startsWith('region')||key.startsWith('anchor')||key==='frameLayout'||key==='autoWidth'||key==='autoHeight');
+ if(targetChanged&&anchorTargetId(after)===id)return;
+ for(const key of ['regionLeftId','regionRightId','regionTopId','regionBottomId'])if(p[key]===id)return;
  const geometryChanged=['x','y','w','h'].some(key=>Object.prototype.hasOwnProperty.call(p,key));
- if(geometryChanged||anchorsChanged||mappingsChanged||targetChanged){
-  const desired={...visual};
-  for(const key of ['x','y','w','h'])if(Object.prototype.hasOwnProperty.call(p,key))desired[key]=p[key];
-  // Removing an anchor must not snap an element to outdated stored coordinates.
-  if(anchorsChanged||(targetChanged&&!anchorTargetId(after))){
-   Object.assign(p,{x:desired.x,y:desired.y,w:desired.w,h:desired.h});
-   Object.assign(after,{x:desired.x,y:desired.y,w:desired.w,h:desired.h});
+ if(geometryChanged||anchorsChanged||mappingsChanged||targetChanged||legacyLinkChanged){
+  if(anchorsChanged||(targetChanged&&!anchorTargetId(after))||legacyLinkChanged){
+   if(allowX){p.x=desired.x;p.w=desired.w;}
+   if(allowY){p.y=desired.y;p.h=desired.h;}
   }
   const offsets=offsetsForRect(after,desired);
   for(const side of anchorEdges){
    const key='anchorOffset'+side;
    if(!after['anchor'+side]){if(anchorsChanged)p[key]=undefined;continue;}
    const axis=side==='Left'||side==='Right'?['x','w']:['y','h'];
-   if(!Object.prototype.hasOwnProperty.call(p,key)&&
+   if(!Object.prototype.hasOwnProperty.call(p,key)&&offsets[key]!==undefined&&
     (targetChanged||Object.prototype.hasOwnProperty.call(p,'anchor'+side)||
      Object.prototype.hasOwnProperty.call(p,'anchorTarget'+side)||axis.some(k=>Object.prototype.hasOwnProperty.call(p,k))))
     p[key]=offsets[key];
   }
+ }
+ if(parent){
+  // The desired rectangle above stays in canvas coordinates for offset
+  // capture. Only persisted x/y are relative to the parent frame.
+  const pe=effective(parent);
+  const canStoreX=!pe.frameLayout||pe.frameLayout==='free'||(pe.frameLayout==='vertical'&&pe.frameAlignX==='preserve');
+  const canStoreY=!pe.frameLayout||pe.frameLayout==='free'||(pe.frameLayout==='horizontal'&&pe.frameAlignY==='preserve');
+  const adjustX=canStoreX&&Object.prototype.hasOwnProperty.call(p,'x');
+  const adjustY=canStoreY&&Object.prototype.hasOwnProperty.call(p,'y');
+  if(adjustX)p.x=before.x;else delete p.x;
+  if(adjustY)p.y=before.y;else delete p.y;
+  if(adjustX||adjustY){
+   const predicted=proposedElementGeometry({...before,...p});
+   if(adjustX)p.x+=desired.x-predicted.x;
+   if(adjustY)p.y+=desired.y-predicted.y;
+  }
+ }
+ if(dependencyChanged&&introducesLayoutCycle({...before,...p})){
+  if(typeof document!=='undefined'&&document.querySelector('#toast'))toast('This anchor would make the layout depend on its own size or position.');
+  return;
  }
  if(S.mode==='cards'){
   const c=card();if(!c)return;
