@@ -158,6 +158,24 @@ export function paintOrder(elements:CardElement[]):CardElement[]{
  for(const e of elements)visit(e); // malformed cycles cannot drop layers or recurse forever
  return out;
 }
+/** Layers show the frontmost root/free-positioned elements first, but the
+ * actual reading/stacking order inside a horizontal or vertical frame. */
+export function layerSiblings(elements:CardElement[],parentId=''):CardElement[]{
+ const parent=elements.find(e=>e.id===parentId&&e.kind==='frame');
+ const ids=new Set(elements.filter(e=>e.kind==='frame').map(e=>e.id));
+ const siblings=elements.filter(e=>(e.parentId&&ids.has(e.parentId)?e.parentId:'')===parentId);
+ return parent&&(parent.frameLayout==='vertical'||parent.frameLayout==='horizontal')?siblings:siblings.reverse();
+}
+export function layerDisplayOrder(elements:CardElement[]):CardElement[]{
+ const result:CardElement[]=[],seen=new Set<string>();
+ const visit=(element:CardElement)=>{
+  if(seen.has(element.id))return;seen.add(element.id);result.push(element);
+  if(element.kind==='frame')for(const child of layerSiblings(elements,element.id))visit(child);
+ };
+ for(const root of layerSiblings(elements))visit(root);
+ for(const element of elements)visit(element);
+ return result;
+}
 export function parentFrame(raw:CardElement,template:CardTemplate=S.template):CardElement|undefined{
  return template.elements.find(e=>e.kind==='frame'&&e.id===raw.parentId&&e.id!==raw.id);
 }

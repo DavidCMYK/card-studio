@@ -3,7 +3,7 @@ import {openNewProjectDialog} from './new-project';
 import {createTemplate,deleteTemplate,newCardSet,deleteCardSet,assignSetTemplate,moveCardToSet,uniqueTemplateName,uniqueCardSetName,removeTemplateElement} from './project-collections';
 import { $ , toast } from './dom';
 import { renderStage } from './preview';
-import { repaint, renderInspector, renderLeft, openSidebarSection, renderCardControl, chooseCard, patchElement, addElement, updateDimensionReadouts, setKnownFonts, baseFonts, refreshHistoryButtons, selectInspectorTab, filterCardData, showDiscoveredFonts, toggleFontBrowser, closeFontBrowser, filterFontBrowser, toggleFrameLayer } from './interface';
+import { repaint, renderInspector, renderLeft, openSidebarSection, renderCardControl, chooseCard, patchElement, addElement, updateDimensionReadouts, setKnownFonts, baseFonts, refreshHistoryButtons, selectInspectorTab, filterCardData, showDiscoveredFonts, toggleFontBrowser, closeFontBrowser, filterFontBrowser, toggleFrameLayer, expandFrameLayer } from './interface';
 import { imageCache, cacheImage, getImageData, setImageUpdateHandler, imageScreenOffset, imageOffsetPatch } from './image-sets';
 import { exportPNG, exportAll, exportTrimmedPNG,exportBacks,exportFrontsAndBacks } from './png-export';
 import {guidesFor,changeBleedMode,setGuideDistance,distanceMm,validateGuides,setCutDimension,setCanvasDimension,setSafeZoneDimension,setGuideLinked,setGuideUnit,setGuideCornerRadius} from './card-guides';
@@ -18,7 +18,9 @@ import { openImageManager, closeImageManager, renderImageManager, imageManagerAc
 import { layoutTextBox } from './text-layout';
 import { resizedRect, locksImageCornerAspect } from './resize';
 import { elementGeometry } from './anchor-layout';
-import {canParent,parentFrame} from './model';
+import {parentFrame} from './model';
+import {moveLayerStep,reparentElement} from './layer-order';
+import {installLayerDrag} from './layer-drag';
 import {enterImageReposition,stopImageReposition,repositionImageId,imageDragPatch,imageScalePatch} from './image-reposition';
 import {enterTextIsolation,stopTextIsolation,isolatedTextId,patchTextIndependently} from './text-isolation';
 import {checkpoint,undo,redo,resetHistory} from './history';
@@ -153,7 +155,7 @@ case 'mode-template':case 'card-setup':if(S.mode==='cards')S.selectedTemplateId=
 case 'add-text':case 'add-image':case 'add-shape':case 'add-frame':addElement(action.slice(4));break;
 case 'copy-element':copyElement();break;case 'cut-element':copyElement(true);break;case 'paste-element':pasteElement();break;
 case 'delete-element':if(!S.selected)return;if(S.mode==='cards'){if(isExtra(S.selected)){S.side==='back'?card().backExtraElements=cardExtras(card()).filter(x=>x.id!==S.selected):card().extraElements=cardExtras(card()).filter(x=>x.id!==S.selected)}else patchElement(S.selected,{hidden:true});S.selected=null;repaint();toast('Removed from this card only')}else if(confirm('Delete this element from the template and all cards?')){if(removeTemplateElement(S.selected)){S.selected=null;repaint()}}break;
-case 'layer-up':case 'layer-down':{if(S.mode==='cards'&&!isExtra(S.selected)){toast('Shared layer order is changed in Template mode');return}const a=S.mode==='cards'?ensureCardExtras(card()):S.template.elements;let ix=a.findIndex(e=>e.id===S.selected),delta=action==='layer-up'?1:-1;if(ix<0||ix+delta<0||ix+delta>=a.length)return;[a[ix],a[ix+delta]]=[a[ix+delta],a[ix]];repaint();break}
+case 'layer-up':case 'layer-down':{if(S.mode==='template'){if(S.selected&&moveLayerStep(S.template,S.selected,action==='layer-up'?-1:1))repaint();break}if(S.mode==='cards'&&!isExtra(S.selected)){toast('Shared layer order is changed in Template mode');return}const a=S.mode==='cards'?ensureCardExtras(card()):S.template.elements;let ix=a.findIndex(e=>e.id===S.selected),delta=action==='layer-up'?1:-1;if(ix<0||ix+delta<0||ix+delta>=a.length)return;[a[ix],a[ix+delta]]=[a[ix+delta],a[ix]];repaint();break}
 case 'zoom-in':changeZoom(.1);break;
 case 'zoom-out':changeZoom(-.1);break;
 case 'add-set':{const name=prompt('Name this image set (e.g. Creature Artwork):');if(!name?.trim())return;const set={id:uid(),name:name.trim(),images:[]};S.sets.push(set);setTargetImageSet(set.id);$('#assetFiles').click();repaint();break}
@@ -209,10 +211,8 @@ case 'toggle-frame-layer':toggleFrameLayer(el?.dataset.frame||'');break;
 case 'frame-select-child':S.selected=el?.dataset.child||null;repaint();break;
 case 'frame-remove-child':if(S.mode==='template'){const child=templateEl(el?.dataset.child);if(child)reparent(child,'');repaint()}break;
 case 'frame-child-up':case 'frame-child-down':if(S.mode==='template'){
- const child=templateEl(el?.dataset.child),items=S.template.elements;
- if(child?.parentId){const siblings=items.filter(e=>e.parentId===child.parentId),i=siblings.indexOf(child),other=siblings[i+(action==='frame-child-up'?-1:1)];
-  if(other){const a=items.indexOf(child),b=items.indexOf(other);[items[a],items[b]]=[items[b],items[a]];repaint()}
- }
+ const child=templateEl(el?.dataset.child);
+ if(child?.parentId&&moveLayerStep(S.template,child.id,action==='frame-child-up'?-1:1))repaint();
 }break;
 case 'scan-fonts':void scanFonts();break;
 case 'browse-fonts':toggleFontBrowser();break;
@@ -242,10 +242,7 @@ async function scanFonts(){
  }
 }
 function reparent(child:import('./types').CardElement,id:string){
- if(child.parentId===id||!canParent(child,id))return;
- const r=elementGeometry(child),parent=id?templateEl(id):null,origin=parent?elementGeometry(parent):{x:0,y:0};
- child.parentId=id;child.x=r.x-origin.x-(parent?.framePaddingLeft||0);child.y=r.y-origin.y-(parent?.framePaddingTop||0);
- // Child anchors remain stored but are inactive while it belongs to a frame.
+ if(reparentElement(S.template,child,id)&&id)expandFrameLayer(id);
 }
 function handleProp(input){const key=input.dataset.prop;if(!key)return;let v=input.type==='checkbox'?input.checked:input.value;
  if(key==='parentId'||key==='frameAddChild'){
@@ -391,6 +388,13 @@ $('#inspector').addEventListener('keydown',event=>{
 });
 function listenClick(e){const sidebar=e.target.closest('[data-sidebar-toggle]');if(sidebar){openSidebarSection(sidebar.dataset.sidebarToggle);return}const menu=$('#fileMenu');const actionEl=e.target.closest('[data-action]');if(actionEl){menu.open=false;e.stopPropagation();mutateAction(actionEl.dataset.action,actionEl);return}if(menu.open&&!e.target.closest('#fileMenu'))menu.open=false;const listRow=e.target.closest('[data-layer]');if(listRow){S.selected=listRow.dataset.layer;repaint();return}const cardRow=e.target.closest('[data-cardindex]');if(cardRow){chooseCard(Number(cardRow.dataset.cardindex));return}const templateRow=e.target.closest('[data-template-id]');if(templateRow){if(selectProjectTemplate(templateRow.dataset.templateId)){repaint()}return}}
 document.addEventListener('click',listenClick);
+installLayerDrag($('#leftBody'),()=>{
+ const selected=templateEl(S.selected);
+ let parent=selected?parentFrame(selected):undefined;
+ const seen=new Set<string>();
+ while(parent&&!seen.has(parent.id)){seen.add(parent.id);expandFrameLayer(parent.id);parent=parentFrame(parent);}
+ stopImageReposition();stopTextIsolation();repaint();
+});
 $('#cardControl').addEventListener('change',e=>{
  if(e.target.id==='cardSelector')chooseCard(Number(e.target.value));
  if(e.target.id==='cardSideSelector'){if(setCardSide(e.target.value)){repaint()}else toast('Assign a back template to this set first')}

@@ -146,3 +146,17 @@
 .sidebar-cardsets .field select{padding:6px;font-size:11px}
 .sidebar-templates .asset-actions,.sidebar-cardsets .asset-actions{flex-wrap:wrap;gap:4px}
 .sidebar-templates .asset-actions button,.sidebar-cardsets .asset-actions button{padding:4px 6px;font-size:10px}
+
+/* Layers tree drag/drop. A dedicated touch handle leaves the rest of the row scrollable. */
+.layer-draggable{position:relative;cursor:grab;user-select:none;-webkit-user-select:none}
+.layer-grip{flex:0 0 16px;min-width:16px;text-align:center;font-size:17px;line-height:24px;color:#71849a;cursor:grab;touch-action:none}
+.layer-dragging,.layer-dragging .layer-draggable,.layer-dragging .layer-grip{cursor:grabbing;user-select:none;-webkit-user-select:none}
+.layer-drag-source{opacity:.48}
+.layer-drop-before::before,.layer-drop-after::after{content:"";position:absolute;height:3px;border-radius:2px;left:5px;right:5px;background:#2878ea;pointer-events:none;z-index:2}
+.layer-drop-before::before{top:-1px}
+.layer-drop-after::after{bottom:-1px}
+.layer-drop-inside{outline:2px solid #2878ea;outline-offset:-2px;background:#dcecff!important}
+.layer-root-drop{display:none;border:1px dashed #7b91ad;border-radius:6px;margin:6px 0;padding:10px 6px;text-align:center;color:#51667f;font-size:12px}
+.layer-dragging .layer-root-drop{display:block}
+.layer-root-drop.layer-drop-root{border:2px solid #2878ea;background:#dcecff;color:#1b4e91}
+@media (pointer:coarse){.layer-grip{flex-basis:28px;min-width:28px;line-height:32px}}

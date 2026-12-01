@@ -195,3 +195,7 @@ Add **Frame** from the toolbar (mobile: Add menu). In Template mode, select the 
 
 For the optional-title example: add a vertical frame, put the two body boxes inside, enable Fit height to contents, set a gap, and enable Auto height and Invisible if empty on both boxes. Leave the optional title outside. On the frame, choose Align within boundaries → Vertical alignment Centre, select the title as Upper boundary, and set upper/lower margins. A hidden boundary falls back to the canvas edge. Width may be fixed or fitted; horizontal alignment is independent. Oversized stacks start at the upper boundary rather than shrinking content. Layout is shared by preview, PNG and print rendering. The former test-only dynamic group data is automatically migrated to ordinary frames.
 
+
+### Reorder and nest layers by dragging
+
+In Template mode, drag a layer in the Layers panel (on touch devices use its grip). A line above or below a row reorders the element as a sibling of that row; dropping in the middle of a frame adds the element inside it. The drop area at the bottom moves the element out to the canvas. Stacked children are shown in their actual layout order, while canvas and free-positioned siblings retain frontmost-first order. Nested frames move with their descendants; circular parenting is rejected. All cards share the template hierarchy, and each drop is one undoable edit. XLSX column order follows the displayed tree.

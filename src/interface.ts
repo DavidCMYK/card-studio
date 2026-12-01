@@ -5,7 +5,7 @@ import {guideSettingsHtml} from './guide-ui';
 import { $ } from './dom';
 import { renderStage } from './preview';
 import { layoutTextBox } from './text-layout';
-import {parentFrame,canParent,paintOrder} from './model';
+import {parentFrame,canParent,layerSiblings} from './model';
 import { elementGeometry, offsetsForRect, anchorEdges, hasAnchors, anchorTargetId, sourceEdge, wouldAnchorCycle } from './anchor-layout';
 import {checkpoint,historyState} from './history';
 import {bundledFontFamilies} from './project-fonts';
@@ -42,18 +42,21 @@ function sidebarHeading(section:SidebarSection,label:string,count:number){
  </button>`;
 }
 const collapsedFrames=new Set<string>();
+export function expandFrameLayer(id:string){collapsedFrames.delete(id);}
 export function toggleFrameLayer(id:string){if(collapsedFrames.has(id))collapsedFrames.delete(id);else collapsedFrames.add(id);renderLeft();}
 function frameLayerRows(layers:CardElement[]):string{
- const seen=new Set<string>(),ids=new Set(layers.map(e=>e.id));
+ const seen=new Set<string>();
  const row=(e:CardElement,depth:number):string=>{
   if(seen.has(e.id))return '';seen.add(e.id);
-  const children=layers.filter(child=>child.parentId===e.id);
+  const children=layerSiblings(layers,e.id);
   const toggle=e.kind==='frame'?'<button data-action="toggle-frame-layer" data-frame="'+escapeHTML(e.id)+'" aria-label="Expand or collapse frame">'+(collapsedFrames.has(e.id)?'▸':'▾')+'</button>':'';
-  return '<div class="layer-row '+(e.id===S.selected?'active':'')+'" data-layer="'+escapeHTML(e.id)+'" style="padding-left:'+(8+depth*14)+'px">'+toggle+
+  const draggable=S.mode==='template';
+  const grip=draggable?'<span class="layer-grip" data-layer-grip aria-hidden="true" title="Drag to reorder or move into a frame">⠿</span>':'';
+  return '<div class="layer-row '+(e.id===S.selected?'active':'')+(draggable?' layer-draggable':'')+'" data-layer="'+escapeHTML(e.id)+'" data-layer-kind="'+e.kind+'" style="padding-left:'+(8+depth*14)+'px">'+grip+toggle+
    '<span style="font-size:15px;color:#7b91ad">'+(e.kind==='text'?'T':e.kind==='image'?'▧':e.kind==='frame'?'▣':'◇')+'</span><span class="name">'+escapeHTML(e.name)+'<span class="sub">'+e.kind+(e.locked?' · locked':'')+(!isExported(e)?' · editor only':'')+'</span></span></div>'+
    (e.kind==='frame'&&!collapsedFrames.has(e.id)?children.map(c=>row(c,depth+1)).join(''):'');
  };
- return layers.filter(e=>!e.parentId||!ids.has(e.parentId)).map(e=>row(e,0)).join('');
+ return layerSiblings(layers).map(e=>row(e,0)).join('');
 }
 export function renderLeft(){
  const v=$('#leftBody');
@@ -70,11 +73,11 @@ export function renderLeft(){
    if(scroll)sidebarScroll.set(id,scroll.scrollTop);
   }
  }
- const layers=[...layerEls()].filter(e=>S.mode==='template'||visibleOnCard(e,S.cardIndex,'cards')).reverse();
+ const layers=[...layerEls()].filter(e=>S.mode==='template'||visibleOnCard(e,S.cardIndex,'cards'));
  let out=`<section class="sidebar-panel sidebar-layers ${activeSidebarSection==='layers'?'expanded':''}" aria-label="Layers toolbox">
   <div class="side-head">${sidebarHeading('layers','LAYERS',layers.length)}</div>
-  <div class="sidebar-panel-scroll" id="layersScroll"><div class="small">Topmost layers are shown first. Select an element to edit it.</div>
-  <div class="layer-list">${frameLayerRows(layers)}</div></div>
+  <div class="sidebar-panel-scroll" id="layersScroll"><div class="small">${S.mode==='template'?'Drag between layers to reorder; drop onto a frame to place inside.':'Select a layer to edit it. Change shared layer order in Template mode.'}</div>
+  <div class="layer-list">${frameLayerRows(layers)}${S.mode==='template'?'<div class="layer-root-drop" data-layer-root>Drop here to move outside frames</div>':''}</div></div>
  </section>`;
  out+=`<section class="sidebar-panel sidebar-templates ${activeSidebarSection==='templates'?'expanded':''}" aria-label="Templates toolbox">
  <div class="side-head">${sidebarHeading('templates','TEMPLATES',(S.templates||[S.template]).length)}<button data-action="new-template" title="Create empty template">＋ New</button></div>
@@ -347,7 +350,7 @@ export function renderInspector(){
  if(parent)panes.layout+='<div class="small">Contained in '+escapeHTML(parent.name)+'. Stacked frames control child alignment; element anchors apply when outside a frame.</div>';
  if(raw.kind==='frame'){
   const alignments=[['start','Start'],['center','Centre'],['end','End']];
-  const children=S.template.elements.filter(child=>child.parentId===raw.id);
+  const children=layerSiblings(S.template.elements,raw.id);
   const distance=(label,key)=>field(label+' ('+unit+')',key,dimensionValue(e[key]||0),'number','min="0" step="any"');
   panes.layout+=fold('frame-layout','Frame layout',
    selectionField('Layout','frameLayout',[['free','Free positioning'],['vertical','Vertical stack'],['horizontal','Horizontal stack']],e.frameLayout||'free')+
@@ -356,7 +359,7 @@ export function renderInspector(){
     selectionField('Horizontal alignment','frameAlignX',[...alignments,['preserve','Keep child X']],e.frameAlignX||'start')+
     selectionField('Vertical alignment','frameAlignY',[...alignments,['preserve','Keep child Y']],e.frameAlignY||'start'))+
    '<div class="fields-two">'+distance('Left padding','framePaddingLeft')+distance('Right padding','framePaddingRight')+distance('Top padding','framePaddingTop')+distance('Bottom padding','framePaddingBottom')+'</div>',true);
-  if(S.mode==='template')panes.layout+=fold('frame-children','Children (layout order)',
+  if(S.mode==='template')panes.layout+=fold('frame-children','Children',
    children.map((child,i)=>'<div class="asset-row"><div class="asset-title">'+escapeHTML(child.name)+'</div><div class="asset-actions">'+
     '<button data-action="frame-select-child" data-child="'+escapeHTML(child.id)+'">Select</button>'+
     '<button data-action="frame-child-up" data-child="'+escapeHTML(child.id)+'" '+(i===0?'disabled':'')+'>Up</button>'+
