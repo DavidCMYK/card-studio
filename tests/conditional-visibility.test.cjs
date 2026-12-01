@@ -10,7 +10,18 @@ const {imageCache} = require('../.build/image-sets.js');
 function dom(){
  const nodes=new Map(); const paints=[];
  const get=key=>{if(!nodes.has(key))nodes.set(key,{style:{},innerHTML:'',textContent:'',classList:{toggle(){},add(){},remove(){}}});return nodes.get(key)};
- global.Image=class {addEventListener(){} };
+ // A browser image emits load/error when its source is assigned. The old
+ // stub emitted neither, leaving canvasCard's loadedImage promise pending.
+ imageCache.clear();
+ global.Image=class {
+  constructor(){this.naturalWidth=100;this.naturalHeight=100;this.listeners=new Map();}
+  addEventListener(type,callback){const listeners=this.listeners.get(type)||[];listeners.push(callback);this.listeners.set(type,listeners);}
+  set src(value){this._src=value;queueMicrotask(()=>{
+   this.onload?.();
+   for(const callback of this.listeners.get('load')||[])callback();
+  });}
+  get src(){return this._src;}
+ };
  global.setTimeout=global.setTimeout||(()=>{});
  global.document={querySelector:get,createElement(){
   const ctx={fillStyle:'',strokeStyle:'',lineWidth:1,globalAlpha:1,
@@ -155,9 +166,10 @@ test('visibility follows its explicit text link in Cards mode regardless of sepa
  s.cardIndex=1;
  assert.equal(model.visibleOnCard(image,1,'cards'),true);
  // An anchor alone does not implicitly make the target a visibility source.
- patchElement(image.id,{linkedTextId:''});
  s.cardIndex=0;
+ patchElement(image.id,{linkedTextId:''});
  assert.equal(model.visibleOnCard(image,0,'cards'),true);
+ assert.equal(s.cards[1].overrides[image.id]?.linkedTextId,undefined);
 });
 test('an empty template text box can deliberately keep its linked image visible',()=>{
  const {get}=dom(),{text,image}=setup();
