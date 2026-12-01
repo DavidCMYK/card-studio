@@ -1,4 +1,4 @@
-import { S, initial, replaceState, card, templateEl, layerEls, isExtra, effective, actualValue, uniqName, px, unitFactor, sizePx, clamp, uid, templateById,selectProjectTemplate,syncEditorTemplate,setCardSide,cardSetFor,cardExtras,ensureCardExtras } from './model';
+import { S, initial, replaceState, card, templateEl, layerEls, isExtra, effective, actualValue, uniqName, px, unitFactor, sizePx, clamp, uid, templateById,selectProjectTemplate,syncEditorTemplate,cardSetFor,cardExtras,ensureCardExtras } from './model';
 import {openNewProjectDialog} from './new-project';
 import {createTemplate,deleteTemplate,newCardSet,deleteCardSet,assignSetTemplate,moveCardToSet,uniqueTemplateName,uniqueCardSetName,removeTemplateElement} from './project-collections';
 import { $ , toast } from './dom';
@@ -19,7 +19,7 @@ import { openImageManager, closeImageManager, renderImageManager, imageManagerAc
 import { layoutTextBox } from './text-layout';
 import { resizedRect, locksImageCornerAspect } from './resize';
 import { elementGeometry } from './anchor-layout';
-import {parentFrame} from './model';
+import {parentFrame,setCardView,activateOtherSide} from './model';
 import {moveLayerStep,reparentElement} from './layer-order';
 import {installLayerDrag} from './layer-drag';
 import {enterImageReposition,stopImageReposition,repositionImageId,imageDragPatch,imageScalePatch} from './image-reposition';
@@ -399,7 +399,7 @@ installLayerDrag($('#leftBody'),()=>{
 },()=>toast('Cannot move element: the resulting anchor layout would be circular.'));
 $('#cardControl').addEventListener('change',e=>{
  if(e.target.id==='cardSelector')chooseCard(Number(e.target.value));
- if(e.target.id==='cardSideSelector'){if(setCardSide(e.target.value)){repaint()}else toast('Assign a back template to this set first')}
+ if(e.target.id==='cardSideSelector'){if(setCardView(e.target.value)){stopImageReposition();stopTextIsolation();repaint()}else toast('Assign a back template to this set first')}
 });
 document.addEventListener('change',e=>{
  const target=e.target as HTMLSelectElement;
@@ -464,7 +464,14 @@ function markSelectedInStage(node:HTMLElement,id:string){
 // The card may be entirely covered by elements. Click the workspace to clear selection.
 // Use the event's original propagation path: renderStage() can replace the clicked
 // element before the event bubbles here, so target.closest('#stage') becomes false.
-$('#canvasOuter').addEventListener('pointerdown',e=>{if(!(e.pointerType==='touch'&&document.documentElement?.dataset.layout==='mobile')&&e.button===0&&!e.composedPath().includes(stage))clearSelection()});
+$('#canvasOuter').addEventListener('pointerdown',e=>{
+ if(e.pointerType==='touch'&&document.documentElement?.dataset.layout==='mobile'||e.button!==0)return;
+ const path=e.composedPath();
+ if(path.includes($('#secondaryStage'))&&activateOtherSide()){
+  stopImageReposition();stopTextIsolation();lastEditPointer=null;drag=null;repaint();return;
+ }
+ if(!path.includes(stage))clearSelection();
+});
 stage.addEventListener('pointerdown',e=>{
  if(e.button!==0||(e.pointerType==='touch'&&document.documentElement?.dataset.layout==='mobile'))return;
  cancelSelectionRedraw();

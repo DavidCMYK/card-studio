@@ -1,12 +1,12 @@
-import {S,sizePx,templateEl,card,assignedTemplate,setCardSide} from './model';
+import {S,sizePx,templateEl,card,assignedTemplate,cardView,setCardView,cardViewSize} from './model';
 import {$} from './dom';
 import {renderStage} from './preview';
 import {repaint,patchElement} from './interface';
 import {effective} from './model';
 import {elementGeometry} from './anchor-layout';
 import {getImageData,cacheImage} from './image-sets';
-import {canRepositionImage,repositionImageId,imageDragPatch} from './image-reposition';
-import {isolatedTextId,patchTextIndependently} from './text-isolation';
+import {canRepositionImage,repositionImageId,imageDragPatch,stopImageReposition} from './image-reposition';
+import {isolatedTextId,patchTextIndependently,stopTextIsolation} from './text-isolation';
 import {chooseEditorLayout,fitCardZoom,EditorLayout} from './mobile-mode';
 import {installMobileGestures} from './mobile-touch';
 import {renderQuickEditor,performQuickAction} from './mobile-quick';
@@ -26,7 +26,7 @@ function preference():EditorLayout|null{
 }
 function fitCanvas(){
  if(!mobile())return;
- const {w,h}=sizePx();S.zoom=fitCardZoom(outer.clientWidth,outer.clientHeight,w,h);
+ const {w,h,gap}=cardViewSize();S.zoom=fitCardZoom(outer.clientWidth-gap,outer.clientHeight,w,h);
  renderStage();outer.scrollLeft=0;outer.scrollTop=0;autoFit=true;
 }
 function refresh(){
@@ -35,7 +35,7 @@ function refresh(){
  const name=document.getElementById('mobileCardLabel');if(name)name.textContent=(card()?.name||'Card')+' · '+(S.cardIndex+1)+' / '+S.cards.length;
  const nav=document.getElementById('mobileCardNav');if(nav)nav.hidden=S.mode!=='cards';
   const sideToggle=document.getElementById('mobileSideToggle') as HTMLButtonElement|null;
-  if(sideToggle){sideToggle.hidden=S.mode!=='cards';sideToggle.disabled=!assignedTemplate(S.cardIndex,'back');sideToggle.textContent=S.side==='back'?'Back':'Front';}
+  if(sideToggle){sideToggle.hidden=S.mode!=='cards';sideToggle.disabled=!assignedTemplate(S.cardIndex,'back');sideToggle.textContent=cardView()==='both'?'Front and back':cardView()==='back'?'Back':'Front';}
  const selected=S.selected?templateEl(S.selected):null;
  const context=document.getElementById('mobileSelection');if(context)context.hidden=!selected&&S.mode!=='cards';
  const artworkButton=document.getElementById('mobileArtworkModeButton') as HTMLButtonElement|null;
@@ -99,7 +99,7 @@ function start(){
  header.innerHTML='<div class="m-appbar"><button data-mobile="file" aria-label="Project menu">☰</button><strong id="mobileProjectName">Card Studio</strong><button data-action="undo" aria-label="Undo" title="Undo" disabled>↶</button><button data-action="redo" aria-label="Redo" title="Redo" disabled>↷</button><button data-action="save-project">Save</button><button data-mobile="export">Export</button></div><div class="m-mode" role="group" aria-label="Editing mode"><button data-action="mode-template">Template</button><button data-action="mode-cards">Cards</button></div>';
  app.prepend(header);
  const nav=document.createElement('div');nav.id='mobileCardNav';nav.className='m-card-nav';
- nav.innerHTML='<button data-action="prev-card" aria-label="Previous card">‹</button><button data-mobile="cards" id="mobileCardLabel">Card</button><button data-action="next-card" aria-label="Next card">›</button><button data-mobile="side-toggle" id="mobileSideToggle" title="Switch card front or back">Front</button>';
+ nav.innerHTML='<button data-action="prev-card" aria-label="Previous card">‹</button><button data-mobile="cards" id="mobileCardLabel">Card</button><button data-action="next-card" aria-label="Next card">›</button><button data-mobile="side-toggle" id="mobileSideToggle" title="Switch card view">Front</button>';
  $('.viewport').append(nav);
  const context=document.createElement('div');context.id='mobileSelection';context.className='m-selection';
  context.innerHTML='<div><strong id="mobileSelectionName"></strong><small id="mobileSelectionScope"></small></div><button data-mobile="nudge" id="mobileNudgeButton">Move</button><button type="button" data-action="reposition-image" id="mobileArtworkModeButton" aria-pressed="false" hidden>Move artwork</button><button data-mobile="quick" id="mobileQuickButton">Edit</button>';
@@ -134,7 +134,7 @@ function start(){
    else if(command==='switch')setLayout(mobile()?'desktop':'mobile',true);
    else if(command==='close')closePanel();
    else if(command==='fit'){fitCanvas();closePanel()}
-    else if(command==='side-toggle'){if(setCardSide(S.side==='back'?'front':'back')){repaint();fitCanvas()}closePanel()}
+    else if(command==='side-toggle'){const view=cardView();if(setCardView(view==='front'?'back':view==='back'?'both':'front')){stopImageReposition();stopTextIsolation();repaint();fitCanvas()}closePanel()}
    else showPanel(command as Panel);
   }
   if(mobile()&&(target.closest('.m-actions [data-action]')||target.closest('.side-left [data-action]')||target.closest('.side-right [data-action="reposition-image"],.side-right [data-action="isolate-text"]')||target.closest('[data-layer]')||target.closest('.sidebar-cards [data-cardindex]')))closePanel();

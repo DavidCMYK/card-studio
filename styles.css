@@ -160,3 +160,8 @@
 .layer-dragging .layer-root-drop{display:block}
 .layer-root-drop.layer-drop-root{border:2px solid #2878ea;background:#dcecff;color:#1b4e91}
 @media (pointer:coarse){.layer-grip{flex-basis:28px;min-width:28px;line-height:32px}}
+
+.stage-wrap.both-sides{display:flex;align-items:flex-start}
+.stage-wrap.both-sides>.stage{flex:none}
+.secondary-stage[hidden]{display:none}
+.secondary-stage,.secondary-stage .element:not(.locked),.secondary-stage .element.locked{cursor:pointer}

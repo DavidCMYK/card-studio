@@ -100,6 +100,7 @@ export function normalizeProject(value:StudioProject):StudioProject{
  if(!templateIds.has(value.selectedTemplateId||''))value.selectedTemplateId=value.templates[0].id;
  if(value.side!=='back')value.side='front';
  const current=value.cards?.[value.cardIndex]||value.cards?.[0],set=value.cardSets.find(x=>x.id===current?.setId)||value.cardSets[0];
+ if(!set.backTemplateId)value.showBothSides=false;
  if(value.mode==='cards'){
   const selectedId=value.side==='back'?set.backTemplateId:set.frontTemplateId;
   if(!selectedId)value.side='front';
@@ -125,11 +126,33 @@ export function selectProjectTemplate(id:string):boolean{
  const target=templateById(id);if(!target)return false;
  S.selectedTemplateId=id;S.mode='template';S.template=target;S.selected=null;return true;
 }
+export type CardView='front'|'back'|'both';
+export function cardView():CardView{
+ return S.showBothSides&&assignedTemplate(S.cardIndex,'back')?'both':S.side||'front';
+}
 export function setCardSide(side:CardSide):boolean{
  if(side==='back'&&!assignedTemplate(S.cardIndex,'back'))return false;
- S.side=side;
+ S.side=side;S.showBothSides=false;
  if(S.mode==='cards')syncEditorTemplate();
  return true;
+}
+export function setCardView(view:CardView):boolean{
+ if(view==='both'){
+  if(!assignedTemplate(S.cardIndex,'back'))return false;
+  S.showBothSides=true;return true;
+ }
+ if(view==='front'||view==='back')return setCardSide(view);
+ return false;
+}
+/** Clicking the other preview switches the editing side, not the view. */
+export function activateOtherSide():boolean{
+ if(S.mode!=='cards'||cardView()!=='both')return false;
+ S.side=S.side==='back'?'front':'back';syncEditorTemplate();return true;
+}
+export const BOTH_SIDES_GAP=24;
+export function cardViewSize(){
+ const current=sizePx(),other=S.mode==='cards'&&cardView()==='both'?assignedTemplate(S.cardIndex,S.side==='back'?'front':'back'):undefined;
+ return other?{w:current.w+px(other.width,other.unit,other.dpi),h:Math.max(current.h,px(other.height,other.unit,other.dpi)),gap:BOTH_SIDES_GAP}:{...current,gap:0};
 }
 
 export const card=()=>S.cards[S.cardIndex]||null;

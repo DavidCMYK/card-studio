@@ -1,4 +1,4 @@
-import {S,templateEl,effective,sizePx,clamp} from './model';
+import {S,templateEl,effective,sizePx,clamp,activateOtherSide} from './model';
 import type {CardElement} from './types';
 import {$} from './dom';
 import {renderStage} from './preview';
@@ -34,6 +34,9 @@ export function installMobileGestures(refresh:()=>void,manualZoom:()=>void){
  };
  outer.addEventListener('pointerdown',(e:PointerEvent)=>{
   if(!mobile()||e.pointerType!=='touch')return;
+  if(!points.size&&e.composedPath().includes($('#secondaryStage'))&&activateOtherSide()){
+   e.preventDefault();stopImageReposition();stopTextIsolation();lastTap=null;repaintSelection();return;
+  }
   e.preventDefault();try{outer.setPointerCapture(e.pointerId)}catch{}
   points.set(e.pointerId,p(e));
   const target=e.target as HTMLElement;

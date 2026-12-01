@@ -1,3 +1,4 @@
+import {cardView} from './model';
 import type {CardElement} from './types';
 import { S, card, templateEl, layerEls, cardExtras, isExtra, effective, actualValue, uniqName, clamp, px, fmt, sizePx, makeElement, textKinds, escapeHTML, unitFactor, exportPixels, templateExportSize, isExported, isDataExported, visibleOnCard, opacityFor, cardSetFor, syncEditorTemplate, assignedTemplate, ensureCardExtras } from './model';
 import {guideRects,displayedDistance,guidesFor} from './card-guides';
@@ -18,7 +19,7 @@ export function renderCardControl(){
  const set=cardSetFor(card());
  cc.innerHTML=`<span style="font-weight:700;color:#62778f">CARD</span><button data-action="prev-card" title="Previous card">‹</button><select id="cardSelector">${S.cards.map((c,i)=>`<option value="${i}" ${i===S.cardIndex?'selected':''}>${escapeHTML(c.name)}</option>`).join('')}</select><button data-action="next-card" title="Next card">›</button>
   <span class="small" style="padding:0 4px">${escapeHTML(set?.name||'')}</span>
-  <label class="small">Side <select id="cardSideSelector" aria-label="Card side"><option value="front" ${S.side!=='back'?'selected':''}>Front</option>${set?.backTemplateId?`<option value="back" ${S.side==='back'?'selected':''}>Back</option>`:''}</select></label>
+  <label class="small">Side <select id="cardSideSelector" aria-label="Card side"><option value="front" ${cardView()==='front'?'selected':''}>Front</option>${set?.backTemplateId?`<option value="back" ${cardView()==='back'?'selected':''}>Back</option><option value="both" ${cardView()==='both'?'selected':''}>Front and back</option>`:''}</select></label>
   <span style="color:#8a98a9;margin-left:auto">${S.cardIndex+1} / ${S.cards.length}</span>`;
 }
 type SidebarSection='layers'|'templates'|'cardsets'|'cards'|'images';

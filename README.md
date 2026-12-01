@@ -200,3 +200,5 @@ For optional title/body content, put the two body boxes inside a fit-height fram
 Existing projects retain their saved coordinates, anchors and layer membership; obsolete test-build stacking settings are discarded on load. Designs that relied on stacking must use ordinary positions and anchors instead.
 
 Each enabled edge anchor has an **Ignore offset if target is invisible** checkbox. When selected, the saved signed offset is treated as zero on cards where the target is invisible (including conditional visibility and hidden frames). The offset is restored automatically when the target is visible again. Unchecked anchors retain their normal offsets. This does not disable the anchor or change the target's geometry.
+
+In Cards mode, select **Front and back** in the existing Side dropdown to view both assigned card sides at the same zoom, front on the left. Click the other side to make it the editable side without leaving the paired view. Single-card exports still use the active side. The mobile side control cycles through Front, Back and Front and back. Sets with no assigned back retain the Front-only view.

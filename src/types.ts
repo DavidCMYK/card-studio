@@ -84,6 +84,8 @@ export interface StudioProject {
   template: CardTemplate;
   templates?:CardTemplate[]; cardSets?:CardSet[];
   selectedTemplateId?:string; side?:CardSide;
+  /** Display both sides without changing the active editing/export side. */
+  showBothSides?:boolean;
   sets: ImageSet[]; cards: StagedCard[]; fonts?: EmbeddedFont[];
   mode: 'template' | 'cards'; cardIndex: number; selected: string | null; zoom: number;
 }

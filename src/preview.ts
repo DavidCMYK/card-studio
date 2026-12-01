@@ -5,7 +5,8 @@ import { $ } from './dom';
 import { getImageData, cacheImage, imgBox } from './image-sets';
 import { layoutTextBox } from './text-layout';
 import { elementGeometry } from './anchor-layout';
-import {paintOrder,parentFrame,frameAncestorsVisible} from './model';
+import {paintOrder,parentFrame,frameAncestorsVisible,assignedTemplate,cardExtras,cardView,px,BOTH_SIDES_GAP} from './model';
+import type {CardTemplate,CardSide} from './types';
 import {repositionImageId} from './image-reposition';
 import {isolatedTextId} from './text-isolation';
 import { previewShadow, previewTextContent, hasShadow, makeElementAlpha, depthMergedShadowPasses, ElementAlpha, ShadowGraphic } from './shadow';
@@ -25,15 +26,38 @@ export function renderStage(){const st=$('#stage'),{w,h}=sizePx(),z=S.zoom;
    if(hint)hint.textContent='Move or resize text · Linked shapes and images stay in place';
   }
  }
- const mergeMode=S.template.shadowOverlapMode==='merge';
+ const html=renderCardContents(S.template,S.side||'front',true);
+ st.innerHTML=html+guideOverlay(S.template,S.mode,S.zoom);
+ const secondary=$('#secondaryStage'),wrap=$('#stageWrap');
+ const otherSide:CardSide=S.side==='back'?'front':'back';
+ const other=S.mode==='cards'&&cardView()==='both'?assignedTemplate(S.cardIndex,otherSide):undefined;
+ if(secondary)secondary.hidden=!other;
+ wrap?.classList?.toggle('both-sides',!!other);
+ if(wrap?.style)wrap.style.gap=other?BOTH_SIDES_GAP+'px':'';
+ st.style.order=S.side==='back'&&other?'1':'0';
+ if(other&&secondary){
+  secondary.style.order=otherSide==='back'?'1':'0';
+  secondary.style.width=px(other.width,other.unit,other.dpi)*z+'px';
+  secondary.style.height=px(other.height,other.unit,other.dpi)*z+'px';
+  secondary.style.background=other.background;
+  secondary.innerHTML=renderCardContents(other,otherSide,false)+guideOverlay(other,'cards',z);
+ }else if(secondary)secondary.innerHTML='';
+ $('#statusLeft').textContent=`${S.template.width} × ${S.template.height} ${S.template.unit} · ${templateExportSize().w} × ${templateExportSize().h} export px · ${S.template.dpi} DPI`;
+ $('#zoomLabel').textContent=Math.round(S.zoom*100)+'%';
+}
+function renderCardContents(template:CardTemplate,side:CardSide,active:boolean):string{
+ const z=S.zoom,mode=S.mode,ci=S.cardIndex;
+ const w=px(template.width,template.unit,template.dpi),h=px(template.height,template.unit,template.dpi);
+ const activeImage=active?repositionImageId():null,activeText=active?isolatedTextId():null;
+ const mergeMode=template.shadowOverlapMode==='merge';
  const visibleElements:{html:string;shadow:ShadowGraphic|null;alpha:ElementAlpha|null;x:number;y:number}[]=[];
- for(const raw of paintOrder(layerEls())){
-  const e=effective(raw);
+ for(const raw of paintOrder(active?layerEls():[...template.elements,...cardExtras(S.cards[ci],side)])){
+  const e=active?effective(raw):{...raw,...(S.cards[ci]?.overrides?.[raw.id]||{})};
   if(S.mode==='template'){
    if(e.hidden||!frameAncestorsVisible(raw,S.template,S.cardIndex,'template',false)||!linkedTextVisibleInTemplate(raw,S.template))continue;
    if(parentFrame(raw)&&S.selected!==raw.id&&e.kind==='text'&&e.invisibleIfEmpty!==false&&!String(e.text??'').trim())continue;
-  }else if(!visibleOnCard(raw,S.cardIndex,'cards'))continue;
-  const selected=S.selected===raw.id,repositioning=activeImage===raw.id,independent=activeText===raw.id,src=getImageData(raw,S.cardIndex,S.mode);const geom=elementGeometry(raw,S.cardIndex,S.mode);let content='',ghost='';
+  }else if(!visibleOnCard(raw,ci,'cards',template,side))continue;
+  const selected=active&&S.selected===raw.id,repositioning=activeImage===raw.id,independent=activeText===raw.id,src=getImageData(raw,ci,mode);const geom=elementGeometry(raw,ci,mode,template,side);let content='',ghost='';
   if(repositioning){
    const hint=document.querySelector('#imageRepositionHint');
    if(hint)hint.textContent=e.imageFit==='free'?'Drag to move · Wheel or pinch to resize':
@@ -91,6 +115,5 @@ export function renderStage(){const st=$('#stage'),{w,h}=sizePx(),z=S.zoom;
    html+=visibleElements[i].html;
   }
  }else html=visibleElements.map(v=>v.html).join('');
- st.innerHTML=html+guideOverlay(S.template,S.mode,S.zoom);$('#statusLeft').textContent=`${S.template.width} × ${S.template.height} ${S.template.unit} · ${templateExportSize().w} × ${templateExportSize().h} export px · ${S.template.dpi} DPI`;
- $('#zoomLabel').textContent=Math.round(S.zoom*100)+'%';
+ return html;
 }
