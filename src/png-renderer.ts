@@ -1,4 +1,4 @@
-import { S, px, assignedTemplate, cardExtras, visibleOnCard } from './model';
+import { S, px, assignedTemplate, cardExtras, visibleOnCard, paintOrder } from './model';
 import type {CardSide} from './types';
 import { getImageData, loadedImage } from './image-sets';
 import { elementGeometry } from './anchor-layout';
@@ -17,7 +17,7 @@ export async function canvasCard(ci:number,mode:'template'|'cards'='cards',side:
  const ctx=cvs.getContext('2d')!;
  ctx.scale(W/w,H/h);
  const elements=[] as {e:typeof S.template.elements[number];value:string;img:CanvasImageSource|null}[];
- for(const raw of [...template.elements,...(mode==='cards'?cardExtras(S.cards[ci],side):[])]){
+ for(const raw of paintOrder([...template.elements,...(mode==='cards'?cardExtras(S.cards[ci],side):[])])){
   if(!visibleOnCard(raw,ci,mode,template,side))continue;
   const effective=mode==='cards'?{...raw,...(S.cards[ci]?.overrides?.[raw.id]||{})}:raw;
   const value=raw.kind==='text'?(mode==='cards'&&Object.prototype.hasOwnProperty.call(S.cards[ci]?.values||{},raw.id)?S.cards[ci].values[raw.id]:raw.text):'';

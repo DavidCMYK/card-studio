@@ -1,12 +1,24 @@
 import type {CardGuides} from './card-guides';
 import type { PrintOptions } from './print-layout';
 /** Persisted project schema (compatible with v1 Card Studio JSON files). */
-export type ElementKind = 'text' | 'image' | 'shape';
+export type ElementKind = 'text' | 'image' | 'shape' | 'frame';
 export type Units = 'mm' | 'in' | 'px';
 export interface CardElement {
   id: string; kind: ElementKind; name: string;
   x: number; y: number; w: number; h: number;
   locked: boolean; hidden: boolean;
+  /** A child retains its ID and data; x/y are relative to its immediate parent frame. */
+  parentId?:string;
+  frameLayout?:'free'|'horizontal'|'vertical';
+  frameGap?:number;
+  framePaddingLeft?:number;framePaddingRight?:number;framePaddingTop?:number;framePaddingBottom?:number;
+  frameAlignX?:'start'|'center'|'end'|'preserve';
+  frameAlignY?:'start'|'center'|'end'|'preserve';
+  /** Align inside a region bounded by canvas edges or visible elements. */
+  regionAlignX?:'none'|'start'|'center'|'end';
+  regionAlignY?:'none'|'start'|'center'|'end';
+  regionLeftId?:string;regionRightId?:string;regionTopId?:string;regionBottomId?:string;
+  regionLeftMargin?:number;regionRightMargin?:number;regionTopMargin?:number;regionBottomMargin?:number;
   /** False for editor-only guides, bleed or cut lines. Missing means true for older projects. */
   includeInExport?: boolean;
   /** Include this element's card data in XLSX exports. Missing means true for older projects. */
@@ -56,7 +68,7 @@ export interface CardElement {
   singleImage?: string;
 }
 export type ShadowOverlapMode = 'add' | 'merge';
-/** Ordered vertical layout in stable 96-DPI design coordinates. */
+/** Legacy test-build data, migrated to frame elements on load. */
 export interface LayoutGroup {id:string;name:string;members:string[];gap:number;topMargin:number;bottomMargin:number;topId:string;bottomId:string;align:'start'|'center'|'end';}
 export interface CardTemplate { layoutGroups?:LayoutGroup[]; id?:string; guides?:CardGuides; shadowOverlapMode?: ShadowOverlapMode; name: string; width: number; height: number; unit: Units; dpi: number; background: string; elements: CardElement[]; }
 export interface ImageAsset { name: string; data: string; }

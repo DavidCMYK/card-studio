@@ -1,8 +1,8 @@
 /** Shared dynamic edge anchoring for template editor, cards and PNG exports. */
 import type { CardElement, CardTemplate, CardSide } from './types';
-import { S, cardExtras } from './model';
+import { S, cardExtras, parentFrame, px } from './model';
 import { layoutTextBox } from './text-layout';
-import {groupFor,groupVisible,boundaryEligible,stackPositions,groupBounds} from './layout-groups';
+import {measureElement,childRect,frameChildVisible} from './frame-layout';
 
 export type Edge = 'Left'|'Right'|'Top'|'Bottom';
 export type Rect = {x:number;y:number;w:number;h:number};
@@ -26,18 +26,20 @@ export function linkedSource(e:CardElement,ci:number,mode:'cards'|'template',tem
 /** Validate a proposed target even when anchors have not yet been switched on. */
 export function wouldAnchorCycle(e:CardElement,targetId:string,ci=S.cardIndex,mode:'cards'|'template'=S.mode,template:CardTemplate=S.template,side:CardSide=S.side||'front'):boolean{
  if(!targetId)return false;
- const visited=new Set([e.id]),all=scopedElements(ci,mode,template,side);
- let id=targetId;
- while(id){
-  if(visited.has(id))return true;
-  visited.add(id);
-  const raw=all.find(item=>item.id===id);
-  if(!raw)return false;
-  const next=effective(raw,ci,mode);
-  if(!hasAnchors(next))return false;
-  id=anchorTargetId(next);
- }
- return false;
+ const all=scopedElements(ci,mode,template,side);
+ const visit=(id:string,seen:Set<string>):boolean=>{
+  if(!id)return false;
+  if(id===e.id||seen.has(id))return true;
+  const raw=all.find(item=>item.id===id);if(!raw)return false;
+  const next=effective(raw,ci,mode),path=new Set(seen);path.add(id);
+  if(raw.parentId)return visit(raw.parentId,path);
+  const dependencies=[...(hasAnchors(next)?[anchorTargetId(next)]:[]),
+   ...(next.regionAlignX&&next.regionAlignX!=='none'?[next.regionLeftId,next.regionRightId]:[]),
+   ...(next.regionAlignY&&next.regionAlignY!=='none'?[next.regionTopId,next.regionBottomId]:[])];
+  return dependencies.some(dep=>visit(dep||'',path));
+ };
+ return visit(targetId,new Set());
+
 }
 export function textGeometry(raw:CardElement,ci:number,mode:'cards'|'template'):Rect{
  const e=effective(raw,ci,mode);
@@ -50,60 +52,58 @@ const offset=(e:CardElement,side:Edge,child:Rect,source:Rect):number=>{
  const saved=e['anchorOffset'+side];
  return typeof saved==='number'&&Number.isFinite(saved)?saved:edge(child,side)-edge(source,sourceEdge(e,side));
 };
-/** Resolve linked elements recursively without mutating the stored template geometry. */
+/** Resolve linked elements and frame descendants in canvas coordinates. */
 export function elementGeometry(raw:CardElement,ci=S.cardIndex,mode:'cards'|'template'=S.mode,template:CardTemplate=S.template,side:CardSide=S.side||'front',ancestors:Set<string>=new Set()):Rect{
- const group=groupFor(raw.id,template);
- const marker=group?'@layout:'+group.id:'';
- if(!group||ancestors.has(marker)||ancestors.has(raw.id))
-  return anchoredGeometry(raw,ci,mode,template,side,ancestors,!!group);
- const chain=new Set(ancestors);chain.add(marker);
- const own=anchoredGeometry(raw,ci,mode,template,side,chain,true);
- if(!groupVisible(raw,ci,mode,template,side))return own;
- const members=[...new Set(group.members)].map(id=>template.elements.find(e=>e.id===id))
-  .filter(e=>e&&groupFor(e.id,template)===group&&groupVisible(e,ci,mode,template,side)) as CardElement[];
- const geometry=members.map(member=>member.id===raw.id?own:anchoredGeometry(member,ci,mode,template,side,chain,true));
- const boundary=(id:string,edge:'Top'|'Bottom')=>{
-  if(!id||!boundaryEligible(id,template,mode==='cards'?ci:undefined))return undefined;
-  const target=template.elements.find(e=>e.id===id);
-  if(!target||!groupVisible(target,ci,mode,template,side))return undefined;
-  const r=elementGeometry(target,ci,mode,template,side,chain);
-  return edge==='Top'?r.y:r.y+r.h;
- };
- const [top,bottom]=groupBounds(group,template,boundary(group.topId,'Bottom'),boundary(group.bottomId,'Top'));
- const index=members.findIndex(e=>e.id===raw.id);
- const ys=stackPositions(geometry.map(r=>r.h),group,top,bottom);
- return index<0?own:{...own,y:ys[index]};
-}
-function anchoredGeometry(raw:CardElement,ci:number,mode:'cards'|'template',template:CardTemplate,side:CardSide,ancestors:Set<string>,grouped=false):Rect{
- const resolved=effective(raw,ci,mode);
- // The group owns vertical placement; horizontal edge anchoring and text measurement remain active.
- const e=grouped?{...resolved,anchorTop:false,anchorBottom:false}:resolved;
- const base:Rect=e.kind==='text'?textGeometry(raw,ci,mode):{x:e.x,y:e.y,w:e.w,h:e.h};
- if(!hasAnchors(e)||ancestors.has(raw.id))return base;
- const sourceRaw=linkedSource(e,ci,mode,template,side);
- if(!sourceRaw)return base;
+ const e=effective(raw,ci,mode),base=measureElement(raw,ci,mode,template,side);
+ if(ancestors.has(raw.id))return base;
  const chain=new Set(ancestors);chain.add(raw.id);
- const source=elementGeometry(sourceRaw,ci,mode,template,side,chain);
- const l=edge(source,sourceEdge(e,'Left'))+offset(e,'Left',base,source);
- const r=edge(source,sourceEdge(e,'Right'))+offset(e,'Right',base,source);
- const t=edge(source,sourceEdge(e,'Top'))+offset(e,'Top',base,source);
- const b=edge(source,sourceEdge(e,'Bottom'))+offset(e,'Bottom',base,source);
- const w=e.anchorLeft&&e.anchorRight?Math.max(0,r-l):base.w;
- const x=e.anchorLeft?l:e.anchorRight?r-w:base.x;
- let measured=base;
- // A text box stretched horizontally must rewrap before vertical auto-fit.
- if(e.kind==='text'&&e.autoHeight===true&&w!==base.w){
-  const values=mode==='cards'?S.cards[ci]?.values||{}:{};
-  const value=Object.prototype.hasOwnProperty.call(values,raw.id)?values[raw.id]:e.text;
-  const resized=layoutTextBox({...e,w,autoWidth:false},String(value??''));
-  measured={...base,h:resized.h,y:resized.y};
+ const parent=parentFrame(raw,template);
+ if(parent&&!chain.has(parent.id)&&!wouldAnchorCycle(raw,parent.id,ci,mode,template,side))
+  return childRect(raw,parent,elementGeometry(parent,ci,mode,template,side,chain),ci,mode,template,side);
+ let result=base;
+ const sourceRaw=hasAnchors(e)?linkedSource(e,ci,mode,template,side):null;
+ if(sourceRaw&&!chain.has(sourceRaw.id)){
+  const source=elementGeometry(sourceRaw,ci,mode,template,side,chain);
+  const l=edge(source,sourceEdge(e,'Left'))+offset(e,'Left',base,source);
+  const r=edge(source,sourceEdge(e,'Right'))+offset(e,'Right',base,source);
+  const t=edge(source,sourceEdge(e,'Top'))+offset(e,'Top',base,source);
+  const b=edge(source,sourceEdge(e,'Bottom'))+offset(e,'Bottom',base,source);
+  const w=e.anchorLeft&&e.anchorRight?Math.max(0,r-l):base.w;
+  const x=e.anchorLeft?l:e.anchorRight?r-w:base.x;
+  let measured=base;
+  if(e.kind==='text'&&e.autoHeight===true&&w!==base.w){
+   const values=mode==='cards'?S.cards[ci]?.values||{}:{};
+   const value=Object.prototype.hasOwnProperty.call(values,raw.id)?values[raw.id]:e.text;
+   const resized=layoutTextBox({...e,w,autoWidth:false},String(value??''));
+   measured={...base,h:resized.h,y:resized.y};
+  }
+  const h=e.anchorTop&&e.anchorBottom?Math.max(0,b-t):measured.h;
+  const y=e.anchorTop?t:e.anchorBottom?b-h:measured.y;
+  result={x,y,w,h};
  }
- const h=e.anchorTop&&e.anchorBottom?Math.max(0,b-t):measured.h;
- const y=e.anchorTop?t:e.anchorBottom?b-h:measured.y;
- return {x,y,w,h};
+ const boundary=(id:string|undefined,sideEdge:Edge,fallback:number)=>{
+  if(!id||chain.has(id)||wouldAnchorCycle(e,id,ci,mode,template,side))return fallback;
+  const target=scopedElements(ci,mode,template,side).find(item=>item.id===id);
+  if(!target||!frameChildVisible(target,ci,mode,template,side))return fallback;
+  return edge(elementGeometry(target,ci,mode,template,side,chain),sideEdge);
+ };
+ const margin=(n:number|undefined)=>Number.isFinite(n)?Math.max(0,n!):0;
+ const place=(start:number,end:number,size:number,alignment:string)=>start+Math.max(0,end-start-size)*(alignment==='end'?1:alignment==='center'?.5:0);
+ if(e.regionAlignX&&e.regionAlignX!=='none'){
+  const left=boundary(e.regionLeftId,'Right',0)+margin(e.regionLeftMargin);
+  const right=boundary(e.regionRightId,'Left',px(template.width,template.unit,template.dpi))-margin(e.regionRightMargin);
+  result={...result,x:place(left,right,result.w,e.regionAlignX)};
+ }
+ if(e.regionAlignY&&e.regionAlignY!=='none'){
+  const top=boundary(e.regionTopId,'Bottom',0)+margin(e.regionTopMargin);
+  const bottom=boundary(e.regionBottomId,'Top',px(template.height,template.unit,template.dpi))-margin(e.regionBottomMargin);
+  result={...result,y:place(top,bottom,result.h,e.regionAlignY)};
+ }
+ return result;
 }
 /** Capture offsets when an anchor changes or an element is dragged. */
 export function offsetsForRect(e:CardElement,rect:Rect,ci=S.cardIndex,mode:'cards'|'template'=S.mode,template:CardTemplate=S.template,side:CardSide=S.side||'front'):Partial<CardElement>{
+ if(e.parentId)return {};
  const sourceRaw=linkedSource(e,ci,mode,template,side);
  if(!sourceRaw)return {};
  const source=elementGeometry(sourceRaw,ci,mode,template,side,new Set([e.id]));

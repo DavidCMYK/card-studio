@@ -1,6 +1,7 @@
 /** Shared card template and card-set management. A template never belongs to just one side. */
 import type {CardSet,CardTemplate,CardSide,StagedCard} from './types';
-import {S,uid,templateById,cardSetFor,assignedTemplate,selectProjectTemplate,syncEditorTemplate} from './model';
+import {S,uid,templateById,cardSetFor,assignedTemplate,selectProjectTemplate,syncEditorTemplate,migrateLayoutGroups,parentFrame} from './model';
+import {elementGeometry} from './anchor-layout';
 import {trimDimensionsMm} from './card-guides';
 
 export function uniqueTemplateName(name:string,excludeId?:string):string{
@@ -18,20 +19,21 @@ export function uniqueCardSetName(name:string,excludeId?:string):string{
  return chosen;
 }
 export function cloneTemplate(source:CardTemplate,name:string):CardTemplate{
- const copy=structuredClone(source);
+ const copy=structuredClone(source);migrateLayoutGroups(copy);
  const mapping=new Map<string,string>();
  for(const el of copy.elements){const newId=uid();mapping.set(el.id,newId);el.id=newId;}
  for(const el of copy.elements){
   if(el.linkedTextId)el.linkedTextId=mapping.get(el.linkedTextId)||'';
   if(el.anchorTargetId)el.anchorTargetId=mapping.get(el.anchorTargetId)||'';
+  if(el.parentId)el.parentId=mapping.get(el.parentId)||'';
+  for(const key of ['regionLeftId','regionRightId','regionTopId','regionBottomId'] as const)if(el[key])el[key]=mapping.get(el[key])||'';
  }
- if(Array.isArray(copy.layoutGroups))copy.layoutGroups=copy.layoutGroups.filter(g=>g&&Array.isArray(g.members)).map(g=>({...g,id:uid(),members:g.members.map(id=>mapping.get(id)).filter(Boolean),topId:mapping.get(g.topId)||'',bottomId:mapping.get(g.bottomId)||''}));
  copy.id=uid();copy.name=name;
  return copy;
 }
 export function createTemplate(source?:CardTemplate):CardTemplate{
  const template=source?cloneTemplate(source,uniqueTemplateName(source.name+' copy')):{
-  ...structuredClone(S.template),id:uid(),name:uniqueTemplateName('New template'),elements:[],layoutGroups:[]
+  ...structuredClone(S.template),id:uid(),name:uniqueTemplateName('New template'),elements:[]
  };
  S.templates!.push(template);
  selectProjectTemplate(template.id!);
@@ -46,13 +48,13 @@ export function removeTemplateElement(id:string):boolean{
  if(!template)return false;
  const index=template.elements.findIndex(element=>element.id===id);
  if(index<0)return false;
+ // Deleting a frame ungroups its direct children rather than deleting artwork.
+ const removed=template.elements[index],parent=parentFrame(removed,template);
+ const children=template.elements.filter(e=>e.parentId===id).map(e=>({e,r:elementGeometry(e,0,'template',template)}));
+ const origin=parent?elementGeometry(parent,0,'template',template):{x:0,y:0};
+ for(const {e,r} of children){e.parentId=parent?.id||'';e.x=r.x-origin.x-(parent?.framePaddingLeft||0);e.y=r.y-origin.y-(parent?.framePaddingTop||0);}
  template.elements.splice(index,1);
- for(const g of template.layoutGroups||[]){
-  if(!g||!Array.isArray(g.members))continue;
-  g.members=g.members.filter(member=>member!==id);
-  if(g.topId===id)g.topId='';
-  if(g.bottomId===id)g.bottomId='';
- }
+ for(const e of template.elements)for(const key of ['regionLeftId','regionRightId','regionTopId','regionBottomId'] as const)if(e[key]===id)e[key]='';
  return true;
 }
 export function deleteTemplate(id:string):void{

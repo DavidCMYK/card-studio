@@ -5,7 +5,7 @@ import { $ } from './dom';
 import { getImageData, cacheImage, imgBox } from './image-sets';
 import { layoutTextBox } from './text-layout';
 import { elementGeometry } from './anchor-layout';
-import {groupFor,groupVisible} from './layout-groups';
+import {paintOrder,parentFrame,frameAncestorsVisible} from './model';
 import {repositionImageId} from './image-reposition';
 import {isolatedTextId} from './text-isolation';
 import { previewShadow, previewTextContent, hasShadow, makeElementAlpha, depthMergedShadowPasses, ElementAlpha, ShadowGraphic } from './shadow';
@@ -27,8 +27,12 @@ export function renderStage(){const st=$('#stage'),{w,h}=sizePx(),z=S.zoom;
  }
  const mergeMode=S.template.shadowOverlapMode==='merge';
  const visibleElements:{html:string;shadow:ShadowGraphic|null;alpha:ElementAlpha|null;x:number;y:number}[]=[];
- for(const raw of layerEls()){
-  const e=effective(raw);if(S.mode==='template'?(e.hidden||!linkedTextVisibleInTemplate(raw,S.template)||(groupFor(raw.id)&&S.selected!==raw.id&&!groupVisible(raw,S.cardIndex,'template',S.template,S.side||'front'))):!visibleOnCard(raw,S.cardIndex,'cards'))continue;
+ for(const raw of paintOrder(layerEls())){
+  const e=effective(raw);
+  if(S.mode==='template'){
+   if(e.hidden||!frameAncestorsVisible(raw,S.template,S.cardIndex,'template',false)||!linkedTextVisibleInTemplate(raw,S.template))continue;
+   if(parentFrame(raw)&&S.selected!==raw.id&&e.kind==='text'&&e.invisibleIfEmpty!==false&&!String(e.text??'').trim())continue;
+  }else if(!visibleOnCard(raw,S.cardIndex,'cards'))continue;
   const selected=S.selected===raw.id,repositioning=activeImage===raw.id,independent=activeText===raw.id,src=getImageData(raw,S.cardIndex,S.mode);const geom=elementGeometry(raw,S.cardIndex,S.mode);let content='',ghost='';
   if(repositioning){
    const hint=document.querySelector('#imageRepositionHint');
@@ -52,7 +56,8 @@ export function renderStage(){const st=$('#stage'),{w,h}=sizePx(),z=S.zoom;
    else content=`<div class="missing">${src?'Loading image…':`IMAGE FRAME<br>${escapeHTML(raw.name)}`}</div>`;
   }
   const border=e.borderWidth>0?`${e.borderWidth*z}px solid ${e.borderColor}`:'none';
-  const base=`left:${geom.x*z}px;top:${geom.y*z}px;width:${geom.w*z}px;height:${geom.h*z}px;border-radius:${e.shape==='ellipse'?'50%':`${(e.radius||0)*z}px`};`;
+  const frameOutline=S.mode==='template'&&e.kind==='frame'&&selected?'outline:1px dashed #7b91ad;':'';
+  const base=`left:${geom.x*z}px;top:${geom.y*z}px;width:${(e.kind==='frame'&&selected&&S.mode==='template'?Math.max(geom.w,12):geom.w)*z}px;height:${(e.kind==='frame'&&selected&&S.mode==='template'?Math.max(geom.h,12):geom.h)*z}px;border-radius:${e.shape==='ellipse'?'50%':`${(e.radius||0)*z}px`};${frameOutline}`;
   const fill=`<div class="element-fill" style="background:${gradientCSS(e)};opacity:${opacityFor(e,'fillOpacity')}"></div>`;
   const borderLayer=e.borderWidth>0?`<div class="element-border" style="border:${border};opacity:${opacityFor(e,'borderOpacity')}"></div>`:'';
   if(e.kind==='text'){

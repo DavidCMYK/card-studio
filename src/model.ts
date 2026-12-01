@@ -19,7 +19,7 @@ export const fmt=v=>String(Math.round(v*100)/100);
 export type OpacityComponent = 'fillOpacity'|'borderOpacity'|'textOpacity';
 export const opacityFor=(e: CardElement,component: OpacityComponent)=>clamp(Number(e[component]??e.opacity??100)||0,0,100)/100;
 export const textKinds=['text','image'];
-export const makeElement=(kind: ElementKind,parts: Partial<CardElement> = {}): CardElement =>({id:uid(),kind,name:kind==='text'?'Text':kind==='image'?'Artwork':'Shape',x:22,y:35,w:195,h:55,locked:false,hidden:false,includeInExport:true,includeInDataExport:true,invisibleIfEmpty:true,linkedTextId:'',anchorLeft:false,anchorRight:false,anchorTop:false,anchorBottom:false,shape:'rect',radius:0,fillMode:kind==='shape'?'solid':'none',fill1:'#ffffff',fill2:'#dde5f1',gradientAngle:90,borderWidth:0,borderColor:'#233b58',shadowEnabled:false,shadowColor:'#000000',shadowOpacity:65,shadowOffsetX:0,shadowOffsetY:0,shadowSpread:0,opacity:100,fillOpacity:100,borderOpacity:100,textOpacity:100,text:'Text',font:'Georgia',fontSize:19,fontWeight:400,italic:false,underline:false,color:'#152b43',align:'left',valign:'middle',lineHeight:1.18,letterSpacing:0,autoWidth:false,autoHeight:false,gutterLeft:0,gutterRight:0,gutterTop:0,gutterBottom:0,imageFit:'cover',imgScale:1,imgOffsetX:0,imgOffsetY:0,imgFlipX:false,imgFlipY:false,imgRotation:0,autoSet:'',autoMode:'cycle',singleImage:'',...parts});
+export const makeElement=(kind: ElementKind,parts: Partial<CardElement> = {}): CardElement =>({id:uid(),kind,name:kind==='text'?'Text':kind==='image'?'Artwork':kind==='frame'?'Frame':'Shape',x:22,y:35,w:195,h:55,locked:false,hidden:false,includeInExport:true,includeInDataExport:true,invisibleIfEmpty:true,linkedTextId:'',anchorLeft:false,anchorRight:false,anchorTop:false,anchorBottom:false,shape:'rect',radius:0,fillMode:kind==='shape'?'solid':'none',fill1:'#ffffff',fill2:'#dde5f1',gradientAngle:90,borderWidth:0,borderColor:'#233b58',shadowEnabled:false,shadowColor:'#000000',shadowOpacity:65,shadowOffsetX:0,shadowOffsetY:0,shadowSpread:0,opacity:100,fillOpacity:100,borderOpacity:100,textOpacity:100,text:'Text',font:'Georgia',fontSize:19,fontWeight:400,italic:false,underline:false,color:'#152b43',align:'left',valign:'middle',lineHeight:1.18,letterSpacing:0,autoWidth:false,autoHeight:false,...(kind==='frame'?{frameLayout:'vertical' as const,frameGap:8,framePaddingLeft:0,framePaddingRight:0,framePaddingTop:0,framePaddingBottom:0,frameAlignX:'center' as const,frameAlignY:'start' as const,autoHeight:true,invisibleIfEmpty:true,includeInDataExport:false}:{}),gutterLeft:0,gutterRight:0,gutterTop:0,gutterBottom:0,imageFit:'cover',imgScale:1,imgOffsetX:0,imgOffsetY:0,imgFlipX:false,imgFlipY:false,imgRotation:0,autoSet:'',autoMode:'cycle',singleImage:'',...parts});
 export const initialElements=()=>[
 makeElement('shape',{name:'Card background',x:0,y:0,w:px(63,'mm'),h:px(88,'mm'),fillMode:'gradient',fill1:'#fcfaf4',fill2:'#dce7ed',gradientAngle:180}),
 makeElement('shape',{name:'Artwork surround',x:8,y:42,w:222,h:169,fillMode:'solid',fill1:'#fdfdfc',borderWidth:1.5,borderColor:'#6c8297'}),
@@ -47,6 +47,23 @@ export function loadedProject(value:Partial<StudioProject>):StudioProject{
   selectedTemplateId:value.selectedTemplateId
  };
 }
+/** Convert the former test-only group format into ordinary frame elements. */
+export function migrateLayoutGroups(template:CardTemplate):void{
+ if(!Array.isArray(template.layoutGroups))return;
+ for(const g of template.layoutGroups){
+  if(!g||!Array.isArray(g.members))continue;
+  const members=g.members.map(id=>template.elements.find(e=>e.id===id&&!e.parentId)).filter(Boolean) as CardElement[];
+  if(!members.length)continue;
+  const frame=makeElement('frame',{name:g.name||'Frame',x:0,y:0,w:px(template.width,template.unit,template.dpi),h:1,
+   frameLayout:'vertical',autoWidth:false,autoHeight:true,frameAlignX:'preserve',frameGap:g.gap,
+   regionAlignY:g.align||'center',regionTopId:g.topId||'',regionBottomId:g.bottomId||'',regionTopMargin:g.topMargin,regionBottomMargin:g.bottomMargin});
+  const first=Math.min(...members.map(e=>template.elements.indexOf(e)));
+  // The old groups had their own explicit order; preserve it on migration.
+  for(const member of members){member.parentId=frame.id;template.elements.splice(template.elements.indexOf(member),1);}
+  template.elements.splice(first,0,frame,...members);
+ }
+ delete template.layoutGroups;
+}
 /** Resolve legacy projects without mutating artwork, IDs of existing elements, or card data.
  * The template alias ALWAYS points to one of templates[] in memory. */
 export function normalizeProject(value:StudioProject):StudioProject{
@@ -55,6 +72,7 @@ export function normalizeProject(value:StudioProject):StudioProject{
  if(!value.templates.length)value.templates=[value.template];
  const templateIds=new Set<string>();
  for(const template of value.templates){
+  migrateLayoutGroups(template);
   if(!template.id||templateIds.has(template.id))template.id=uid();
   templateIds.add(template.id);
  }
@@ -129,23 +147,60 @@ export function linkedTextVisibleInTemplate(raw:CardElement,template:CardTemplat
  const source=template.elements.find(item=>item.id===raw.linkedTextId&&item.kind==='text');
  return !source||(!source.hidden&&(source.invisibleIfEmpty===false||String(source.text??'').trim()!==''));
 }
-/** Single visibility rule shared by card preview, layers, and all PNG exports. */
-export function visibleOnCard(raw: CardElement, cardIndex: number, mode: 'template'|'cards'='cards',template:CardTemplate=S.template,side:CardSide=S.side||'front'): boolean {
- const overrides=mode==='cards'?S.cards[cardIndex]?.overrides?.[raw.id]:null;
- const el=overrides?{...raw,...overrides}:raw;
- if(el.hidden||!isExported(raw)||!isExported(el))return false;
- // Template PNG exports should still render default text/backgrounds, but no guides.
- if(mode!=='cards'){
-  if(el.kind==='text'&&Array.isArray(template.layoutGroups)&&template.layoutGroups.some(g=>Array.isArray(g?.members)&&g.members.includes(el.id))&&el.invisibleIfEmpty!==false&&String(el.text??'').trim()==='')return false;
-  return linkedTextVisibleInTemplate(raw,template);
- }
- if(el.kind==='text')return el.invisibleIfEmpty===false||cardTextValue(raw,cardIndex).trim()!=='';
- if((el.kind==='shape'||el.kind==='image')&&el.linkedTextId){
-  const source=[...template.elements,...cardExtras(S.cards[cardIndex],side)]
-   .find(item=>item.id===el.linkedTextId&&item.kind==='text');
-  // Orphaned links are ignored rather than concealing the element unexpectedly.
-  return !source||visibleOnCard(source,cardIndex,'cards',template,side);
+/** Paint order: frame background, then its child subtree. The document remains flat
+ * so existing spreadsheet IDs, cards, and independent element overrides survive. */
+export function paintOrder(elements:CardElement[]):CardElement[]{
+ const ids=new Set(elements.filter(e=>e.kind==='frame').map(e=>e.id)),seen=new Set<string>(),out:CardElement[]=[];
+ const visit=(e:CardElement)=>{if(seen.has(e.id))return;seen.add(e.id);out.push(e);
+  if(e.kind==='frame')for(const child of elements)if(child.parentId===e.id)visit(child);
+ };
+ for(const e of elements)if(!e.parentId||!ids.has(e.parentId))visit(e);
+ for(const e of elements)visit(e); // malformed cycles cannot drop layers or recurse forever
+ return out;
+}
+export function parentFrame(raw:CardElement,template:CardTemplate=S.template):CardElement|undefined{
+ return template.elements.find(e=>e.kind==='frame'&&e.id===raw.parentId&&e.id!==raw.id);
+}
+export function canParent(raw:CardElement,id:string,template:CardTemplate=S.template):boolean{
+ if(!id)return true;
+ const seen=new Set([raw.id]);let current=template.elements.find(e=>e.id===id&&e.kind==='frame');
+ if(!current)return false;
+ while(current){if(seen.has(current.id))return false;seen.add(current.id);current=parentFrame(current,template);}
+ return true;
+}
+/** A frame can be a visible editor-only guide. Hidden ancestors, unlike export-only
+ * settings, hide the subtree in every preview. */
+export function frameAncestorsVisible(raw:CardElement,template:CardTemplate=S.template,ci=S.cardIndex,mode:'template'|'cards'=S.mode,forExport=true):boolean{
+ const seen=new Set([raw.id]);let parent=parentFrame(raw,template);
+ while(parent){
+  if(seen.has(parent.id))return false;
+  seen.add(parent.id);const e=mode==='cards'?{...parent,...(S.cards[ci]?.overrides?.[parent.id]||{})}:parent;
+  if(e.hidden||(forExport&&(!isExported(parent)||!isExported(e))))return false;
+  parent=parentFrame(parent,template);
  }
  return true;
+}
+/** Parent hiding and empty content are resolved separately to avoid parent/child
+ * visibility recursion. An empty frame may be hidden, including nested frames. */
+export function visibleOnCard(raw:CardElement,cardIndex:number,mode:'template'|'cards'='cards',template:CardTemplate=S.template,side:CardSide=S.side||'front'):boolean{
+ const all=[...template.elements,...(mode==='cards'?cardExtras(S.cards[cardIndex],side):[])];
+ const eff=(r:CardElement)=>mode==='cards'?{...r,...(S.cards[cardIndex]?.overrides?.[r.id]||{})}:r;
+ const basic=(r:CardElement,seen:Set<string>):boolean=>{
+  if(seen.has(r.id))return false;
+  const e=eff(r),next=new Set(seen);next.add(r.id);
+  if(e.hidden||!isExported(r)||!isExported(e))return false;
+  if(e.kind==='text')return (mode==='template'&&!r.parentId)||e.invisibleIfEmpty===false||
+   (mode==='cards'?cardTextValue(r,cardIndex):String(e.text??'')).trim()!=='';
+  if(e.kind==='frame'&&e.invisibleIfEmpty!==false)
+   return all.some(child=>child.parentId===r.id&&basic(child,next));
+  if((e.kind==='shape'||e.kind==='image')&&e.linkedTextId){
+   const source=all.find(item=>item.id===e.linkedTextId&&item.kind==='text');
+   if(source){const t=eff(source);return frameAncestorsVisible(source,template,cardIndex,mode)&&!t.hidden&&(mode==='template'||(isExported(source)&&isExported(t)))&&(t.invisibleIfEmpty===false||
+    (mode==='cards'?cardTextValue(source,cardIndex):String(t.text??'')).trim()!=='');}
+  }
+  return true;
+ };
+ if(!basic(raw,new Set()))return false;
+ return frameAncestorsVisible(raw,template,cardIndex,mode);
 }
 export const uniqName=(name: string,exclude?: string)=>{let base=String(name||'Element').trim()||'Element',str=base,n=2;while(layerEls().some(x=>x.id!==exclude&&x.name.toLowerCase()===str.toLowerCase()))str=base+' '+n++;return str};

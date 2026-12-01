@@ -3,7 +3,7 @@ import {openNewProjectDialog} from './new-project';
 import {createTemplate,deleteTemplate,newCardSet,deleteCardSet,assignSetTemplate,moveCardToSet,uniqueTemplateName,uniqueCardSetName,removeTemplateElement} from './project-collections';
 import { $ , toast } from './dom';
 import { renderStage } from './preview';
-import { repaint, renderInspector, renderLeft, openSidebarSection, renderCardControl, chooseCard, patchElement, addElement, updateDimensionReadouts, setKnownFonts, baseFonts, refreshHistoryButtons, selectInspectorTab, filterCardData, showDiscoveredFonts, toggleFontBrowser, closeFontBrowser, filterFontBrowser } from './interface';
+import { repaint, renderInspector, renderLeft, openSidebarSection, renderCardControl, chooseCard, patchElement, addElement, updateDimensionReadouts, setKnownFonts, baseFonts, refreshHistoryButtons, selectInspectorTab, filterCardData, showDiscoveredFonts, toggleFontBrowser, closeFontBrowser, filterFontBrowser, toggleFrameLayer } from './interface';
 import { imageCache, cacheImage, getImageData, setImageUpdateHandler, imageScreenOffset, imageOffsetPatch } from './image-sets';
 import { exportPNG, exportAll, exportTrimmedPNG,exportBacks,exportFrontsAndBacks } from './png-export';
 import {guidesFor,changeBleedMode,setGuideDistance,distanceMm,validateGuides,setCutDimension,setCanvasDimension,setSafeZoneDimension,setGuideLinked,setGuideUnit,setGuideCornerRadius} from './card-guides';
@@ -18,7 +18,7 @@ import { openImageManager, closeImageManager, renderImageManager, imageManagerAc
 import { layoutTextBox } from './text-layout';
 import { resizedRect, locksImageCornerAspect } from './resize';
 import { elementGeometry } from './anchor-layout';
-import {groupsFor,addLayoutGroup,boundaryEligible,setGroupMember,moveGroupMember} from './layout-groups';
+import {canParent,parentFrame} from './model';
 import {enterImageReposition,stopImageReposition,repositionImageId,imageDragPatch,imageScalePatch} from './image-reposition';
 import {enterTextIsolation,stopTextIsolation,isolatedTextId,patchTextIndependently} from './text-isolation';
 import {checkpoint,undo,redo,resetHistory} from './history';
@@ -28,18 +28,23 @@ setImageUpdateHandler(()=>{renderStage();if(S.selected&&templateEl(S.selected)?.
 onFontsReady(()=>{setKnownFonts([...new Set([...baseFonts(),...bundledFontFamilies()])]);repaint()});
 
 
-type ElementClipboard = { element: any; cut: boolean; project: any; pasteCount: number };
+type ElementClipboard = { element: any; subtree: import('./types').CardElement[]; origin:{x:number;y:number}; templateId?:string; cut: boolean; project: any; pasteCount: number };
 let elementClipboard: ElementClipboard | null = null;
 // This is an internal element clipboard, independent of the system text clipboard.
 function copyElement(cut = false): boolean {
   if (S.mode !== 'template') { toast('Switch to Template to copy or cut elements'); return false; }
   const el = templateEl(S.selected);
   if (!el) { toast('Select an element first'); return false; }
-  elementClipboard = {element: structuredClone(el), cut, project: S, pasteCount: 0};
+  const all=S.template.elements,ids=new Set([el.id]);
+  let added=true;
+  while(added){added=false;for(const child of all)if(child.parentId&&ids.has(child.parentId)&&!ids.has(child.id)){ids.add(child.id);added=true;}}
+  const r=elementGeometry(el);
+  elementClipboard = {element: structuredClone(el),subtree:structuredClone(all.filter(e=>ids.has(e.id))),origin:{x:r.x,y:r.y},templateId:S.template.id,cut,project:S,pasteCount:0};
   if (cut) {
     // Retain the original ID in the clipboard so card-specific spreadsheet values
     // and overrides still refer to this element when it is pasted back.
-    removeTemplateElement(el.id);
+    // Cutting a frame moves its entire subtree and keeps references intact for a paste back.
+    for(let i=all.length-1;i>=0;i--)if(ids.has(all[i].id))all.splice(i,1);
     S.selected = null;
     repaint();
   }
@@ -50,26 +55,27 @@ function pasteElement(): boolean {
   if (S.mode !== 'template') { toast('Switch to Template to paste elements'); return false; }
   if (!elementClipboard) { toast('Copy or cut an element first'); return false; }
   const from = elementClipboard;
-  const pasted = structuredClone(from.element);
-  const isMove = from.cut && from.project === S &&
-    !S.template.elements.some(e => e.id === pasted.id);
-  if (!isMove) {
-    pasted.id = uid();
-    pasted.name = uniqName(pasted.name + ' copy');
-  } else {
-    pasted.name = uniqName(pasted.name);
+  const nodes=structuredClone(from.subtree),pasted=nodes.find(e=>e.id===from.element.id)!;
+  const isMove=from.cut&&from.project===S&&nodes.every(node=>!S.template.elements.some(e=>e.id===node.id));
+  const sameTemplate=from.project===S&&from.templateId===S.template.id;
+  const mapping=new Map(nodes.map(node=>[node.id,isMove?node.id:uid()]));
+  const existing=new Set(S.template.elements.map(e=>e.id));
+  const offset=12*(isMove?1:++from.pasteCount);
+  const reference=(id:string|undefined)=>id?(mapping.get(id)||(existing.has(id)?id:'')):'';
+  const keepParent=sameTemplate&&pasted.parentId&&existing.has(pasted.parentId);
+  if(!keepParent){pasted.parentId='';pasted.x=from.origin.x;pasted.y=from.origin.y;}
+  pasted.x+=offset;pasted.y+=offset;
+  for(const node of nodes){
+   node.id=mapping.get(node.id)!;
+   node.name=uniqName(isMove?node.name:node.name+' copy');
+   if(node.parentId)node.parentId=reference(node.parentId);
+   if(node.linkedTextId)node.linkedTextId=reference(node.linkedTextId);
+   if(node.anchorTargetId)node.anchorTargetId=reference(node.anchorTargetId);
+   for(const key of ['regionLeftId','regionRightId','regionTopId','regionBottomId'] as const)if(node[key])node[key]=reference(node[key]);
+   S.template.elements.push(node);
   }
-  const offset = 12 * (isMove ? 1 : ++from.pasteCount);
-  pasted.x += offset;
-  pasted.y += offset;
-  S.template.elements.push(pasted);
-  S.selected = pasted.id;
-  if (isMove) {
-    // Further pastes duplicate the moved element rather than reusing its ID.
-    from.cut = false;
-    from.element = structuredClone(pasted);
-    from.pasteCount = 0;
-  }
+  S.selected=pasted.id;
+  if(isMove){from.cut=false;from.element=structuredClone(pasted);from.subtree=structuredClone(nodes);from.templateId=S.template.id;const r=elementGeometry(pasted);from.origin={x:r.x,y:r.y};from.pasteCount=0;}
   repaint();
   toast(isMove ? 'Element moved' : 'Element pasted');
   return true;
@@ -144,7 +150,7 @@ case 'undo':if(undo()){imageCache.clear();void activateProjectFonts();repaint()}
  case 'show-recovery':void showRecovery();break;
  case 'open-project':void openFromDisk('project');break;case 'save-project':void saveProject();break;case 'save-project-as':void saveProjectAs();break;case 'save-template':void saveTemplate();break;case 'save-template-as':void saveTemplateAs();break;case 'save-all-templates':void saveAllTemplates();break;case 'load-template':void openFromDisk('template');break;
 case 'mode-template':case 'card-setup':if(S.mode==='cards')S.selectedTemplateId=S.template.id;S.mode='template';syncEditorTemplate();repaint();break;case 'mode-cards':S.mode='cards';syncEditorTemplate();repaint();break;
-case 'add-text':case 'add-image':case 'add-shape':addElement(action.slice(4));break;
+case 'add-text':case 'add-image':case 'add-shape':case 'add-frame':addElement(action.slice(4));break;
 case 'copy-element':copyElement();break;case 'cut-element':copyElement(true);break;case 'paste-element':pasteElement();break;
 case 'delete-element':if(!S.selected)return;if(S.mode==='cards'){if(isExtra(S.selected)){S.side==='back'?card().backExtraElements=cardExtras(card()).filter(x=>x.id!==S.selected):card().extraElements=cardExtras(card()).filter(x=>x.id!==S.selected)}else patchElement(S.selected,{hidden:true});S.selected=null;repaint();toast('Removed from this card only')}else if(confirm('Delete this element from the template and all cards?')){if(removeTemplateElement(S.selected)){S.selected=null;repaint()}}break;
 case 'layer-up':case 'layer-down':{if(S.mode==='cards'&&!isExtra(S.selected)){toast('Shared layer order is changed in Template mode');return}const a=S.mode==='cards'?ensureCardExtras(card()):S.template.elements;let ix=a.findIndex(e=>e.id===S.selected),delta=action==='layer-up'?1:-1;if(ix<0||ix+delta<0||ix+delta>=a.length)return;[a[ix],a[ix+delta]]=[a[ix+delta],a[ix]];repaint();break}
@@ -199,13 +205,14 @@ case 'image-rotate-left':case 'image-rotate-right':{
  const angle=((Number(current.imgRotation||0)+step)%360+360)%360;
  patchElement(raw.id,{imgRotation:angle});repaint();break;
 }
-case 'layout-group-add':if(S.mode==='template'){addLayoutGroup(S.template);repaint()}break;
-case 'layout-group-delete':if(S.mode==='template'){
- S.template.layoutGroups=groupsFor(S.template).filter(g=>g.id!==el?.dataset.group);repaint();
-}break;
-case 'layout-member-up':case 'layout-member-down':if(S.mode==='template'){
- const g=groupsFor(S.template).find(g=>g.id===el?.dataset.group);
- if(g){moveGroupMember(g,el?.dataset.member,action==='layout-member-up'?-1:1);repaint()}
+case 'toggle-frame-layer':toggleFrameLayer(el?.dataset.frame||'');break;
+case 'frame-select-child':S.selected=el?.dataset.child||null;repaint();break;
+case 'frame-remove-child':if(S.mode==='template'){const child=templateEl(el?.dataset.child);if(child)reparent(child,'');repaint()}break;
+case 'frame-child-up':case 'frame-child-down':if(S.mode==='template'){
+ const child=templateEl(el?.dataset.child),items=S.template.elements;
+ if(child?.parentId){const siblings=items.filter(e=>e.parentId===child.parentId),i=siblings.indexOf(child),other=siblings[i+(action==='frame-child-up'?-1:1)];
+  if(other){const a=items.indexOf(child),b=items.indexOf(other);[items[a],items[b]]=[items[b],items[a]];repaint()}
+ }
 }break;
 case 'scan-fonts':void scanFonts();break;
 case 'browse-fonts':toggleFontBrowser();break;
@@ -234,22 +241,23 @@ async function scanFonts(){
    'Could not list installed fonts ('+(name||'browser error')+'). You can type a font name or use Embed font files.');
  }
 }
+function reparent(child:import('./types').CardElement,id:string){
+ if(child.parentId===id||!canParent(child,id))return;
+ const r=elementGeometry(child),parent=id?templateEl(id):null,origin=parent?elementGeometry(parent):{x:0,y:0};
+ child.parentId=id;child.x=r.x-origin.x-(parent?.framePaddingLeft||0);child.y=r.y-origin.y-(parent?.framePaddingTop||0);
+ // Child anchors remain stored but are inactive while it belongs to a frame.
+}
 function handleProp(input){const key=input.dataset.prop;if(!key)return;let v=input.type==='checkbox'?input.checked:input.value;
- if(key.startsWith('layoutGroup.')){
-  if(S.mode!=='template')return;
-  const [,id,prop,member]=key.split('.');
-  const g=groupsFor(S.template).find(g=>g.id===id);
-  if(!g)return;
-  if(prop==='member')setGroupMember(S.template,g,member,Boolean(v));
-  else if(prop==='name')g.name=String(v);
-  else if(prop==='align'&&(v==='start'||v==='center'||v==='end'))g.align=v;
-  else if(prop==='topId'||prop==='bottomId'){
-   const target=String(v);if(!target||boundaryEligible(target,S.template))g[prop]=target;
-  }else if(prop==='gap'||prop==='topMargin'||prop==='bottomMargin'){
-   const n=Number(v);
-   if(v!==''&&Number.isFinite(n)&&n>=0)g[prop]=px(S.template.unit==='px'?Math.round(n):n,S.template.unit,S.template.dpi);
+ if(key==='parentId'||key==='frameAddChild'){
+  if(S.mode==='template'){
+   const child=templateEl(key==='parentId'?S.selected:String(v));
+   if(child)reparent(child,key==='parentId'?String(v):S.selected||'');
   }
   return;
+ }
+ if(/^(frameGap|framePadding(Left|Right|Top|Bottom)|region(Left|Right|Top|Bottom)Margin)$/.test(key)){
+  const n=Number(v);if(v===''||!Number.isFinite(n)||n<0)return;
+  v=px(S.template.unit==='px'?Math.round(n):n,S.template.unit,S.template.dpi);
  }
  if(key.startsWith('guide.')){
   const g=guidesFor(S.template),parts=key.split('.');

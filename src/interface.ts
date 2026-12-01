@@ -1,10 +1,11 @@
+import type {CardElement} from './types';
 import { S, card, templateEl, layerEls, cardExtras, isExtra, effective, actualValue, uniqName, clamp, px, fmt, sizePx, makeElement, textKinds, escapeHTML, unitFactor, exportPixels, templateExportSize, isExported, isDataExported, visibleOnCard, opacityFor, cardSetFor, syncEditorTemplate, assignedTemplate, ensureCardExtras } from './model';
 import {guideRects,displayedDistance,guidesFor} from './card-guides';
 import {guideSettingsHtml} from './guide-ui';
 import { $ } from './dom';
 import { renderStage } from './preview';
 import { layoutTextBox } from './text-layout';
-import {groupsFor,groupFor,boundaryEligible} from './layout-groups';
+import {parentFrame,canParent,paintOrder} from './model';
 import { elementGeometry, offsetsForRect, anchorEdges, hasAnchors, anchorTargetId, sourceEdge, wouldAnchorCycle } from './anchor-layout';
 import {checkpoint,historyState} from './history';
 import {bundledFontFamilies} from './project-fonts';
@@ -40,6 +41,20 @@ function sidebarHeading(section:SidebarSection,label:string,count:number){
   <span class="sidebar-label">${label}</span><span class="pill">${count}</span><span class="sidebar-chevron" aria-hidden="true">▾</span>
  </button>`;
 }
+const collapsedFrames=new Set<string>();
+export function toggleFrameLayer(id:string){if(collapsedFrames.has(id))collapsedFrames.delete(id);else collapsedFrames.add(id);renderLeft();}
+function frameLayerRows(layers:CardElement[]):string{
+ const seen=new Set<string>(),ids=new Set(layers.map(e=>e.id));
+ const row=(e:CardElement,depth:number):string=>{
+  if(seen.has(e.id))return '';seen.add(e.id);
+  const children=layers.filter(child=>child.parentId===e.id);
+  const toggle=e.kind==='frame'?'<button data-action="toggle-frame-layer" data-frame="'+escapeHTML(e.id)+'" aria-label="Expand or collapse frame">'+(collapsedFrames.has(e.id)?'▸':'▾')+'</button>':'';
+  return '<div class="layer-row '+(e.id===S.selected?'active':'')+'" data-layer="'+escapeHTML(e.id)+'" style="padding-left:'+(8+depth*14)+'px">'+toggle+
+   '<span style="font-size:15px;color:#7b91ad">'+(e.kind==='text'?'T':e.kind==='image'?'▧':e.kind==='frame'?'▣':'◇')+'</span><span class="name">'+escapeHTML(e.name)+'<span class="sub">'+e.kind+(e.locked?' · locked':'')+(!isExported(e)?' · editor only':'')+'</span></span></div>'+
+   (e.kind==='frame'&&!collapsedFrames.has(e.id)?children.map(c=>row(c,depth+1)).join(''):'');
+ };
+ return layers.filter(e=>!e.parentId||!ids.has(e.parentId)).map(e=>row(e,0)).join('');
+}
 export function renderLeft(){
  const v=$('#leftBody');
  const templateButton=$('#btnTemplate'),cardsButton=$('#btnCards');
@@ -59,7 +74,7 @@ export function renderLeft(){
  let out=`<section class="sidebar-panel sidebar-layers ${activeSidebarSection==='layers'?'expanded':''}" aria-label="Layers toolbox">
   <div class="side-head">${sidebarHeading('layers','LAYERS',layers.length)}</div>
   <div class="sidebar-panel-scroll" id="layersScroll"><div class="small">Topmost layers are shown first. Select an element to edit it.</div>
-  <div class="layer-list">${layers.map(e=>`<div class="layer-row ${e.id===S.selected?'active':''}" data-layer="${e.id}"><span style="font-size:15px;color:#7b91ad">${e.kind==='text'?'T':e.kind==='image'?'▧':'◇'}</span><span class="name">${escapeHTML(e.name)}<span class="sub">${e.kind}${e.locked?' · locked':''}${!isExported(e)?' · editor only':''}</span></span></div>`).join('')}</div></div>
+  <div class="layer-list">${frameLayerRows(layers)}</div></div>
  </section>`;
  out+=`<section class="sidebar-panel sidebar-templates ${activeSidebarSection==='templates'?'expanded':''}" aria-label="Templates toolbox">
  <div class="side-head">${sidebarHeading('templates','TEMPLATES',(S.templates||[S.template]).length)}<button data-action="new-template" title="Create empty template">＋ New</button></div>
@@ -105,7 +120,7 @@ function editorScope(){return `data-edit-owner="${escapeHTML(S.selected||'')}" d
 function isPixelLengthField(key:string):boolean{
  if(['borderWidth','radius','letterSpacing','shadowOffsetX','shadowOffsetY','shadowSpread','imgOffsetX','imgOffsetY'].includes(key))return true;
  if(['template.width','template.height','guide.cut.width','guide.cut.height','guide.safeZone.width','guide.safeZone.height','x','y','w','h','gutterLeft','gutterRight','gutterTop','gutterBottom','anchorOffsetLeft','anchorOffsetRight','anchorOffsetTop','anchorOffsetBottom'].includes(key))return S.template.unit==='px';
- return (/^layoutGroup\.[^.]+\.(gap|topMargin|bottomMargin)$/.test(key)&&S.template.unit==='px')||(/^guide\.(bleed|safe|radius)\./.test(key)&&guidesFor(S.template).unit==='px');
+ return (/^(frameGap|framePadding(Left|Right|Top|Bottom)|region(Left|Right|Top|Bottom)Margin)$/.test(key)&&S.template.unit==='px')||(/^guide\.(bleed|safe|radius)\./.test(key)&&guidesFor(S.template).unit==='px');
 }
 function field(label,key,value,type='text',extra=''){
  const pixel=type==='number'&&isPixelLengthField(key);
@@ -270,35 +285,6 @@ export function filterCardData(query:string){
   row.hidden=!(row.dataset.cardLabel||'').toLowerCase().includes(query.trim().toLowerCase());
  });
 }
-function layoutGroupsHtml(){
- const template=S.template,unit=template.unit,factor=unitFactor(unit,template.dpi);
- let out='<div class="small">Stack visible elements in a shared vertical area. The group controls Y; each element keeps its own X, width and height.</div>';
- for(const g of groupsFor(template)){
-  const key='layoutGroup.'+g.id+'.',members=g.members.map(id=>template.elements.find(e=>e.id===id)).filter(Boolean);
-  const candidates=template.elements.filter(e=>boundaryEligible(e.id,template));
-  const options=[['','Canvas edge'],...candidates.map(e=>[e.id,e.name])];
-  const distance=(label,prop,value)=>field(label+' ('+unit+')',key+prop,fmt((value||0)/factor),'number','min="0" step="any"');
-  const controls=members.map((e,i)=>'<div class="asset-row"><div class="asset-title">'+escapeHTML(e.name)+'</div><div class="asset-actions">'+
-   '<button data-action="layout-member-up" data-group="'+escapeHTML(g.id)+'" data-member="'+escapeHTML(e.id)+'" '+(i===0?'disabled':'')+'>Up</button>'+
-   '<button data-action="layout-member-down" data-group="'+escapeHTML(g.id)+'" data-member="'+escapeHTML(e.id)+'" '+(i===members.length-1?'disabled':'')+'>Down</button>'+
-   '</div></div>').join('');
-  out+=fold('layout-group-'+g.id,g.name||'Layout group',
-   field('Group name',key+'name',g.name)+
-   selectionField('Vertical alignment',key+'align',[['start','Top'],['center','Centre'],['end','Bottom']],g.align)+
-   distance('Gap between visible elements','gap',g.gap)+
-   selectionField('Upper boundary (below element)',key+'topId',options,g.topId||'')+
-   distance('Upper margin','topMargin',g.topMargin)+
-   selectionField('Lower boundary (above element)',key+'bottomId',options,g.bottomId||'')+
-   distance('Lower margin','bottomMargin',g.bottomMargin)+
-   '<div class="small">Hidden boundary elements fall back to the canvas edge. If the stack is too tall, it starts at the upper boundary without shrinking or overlapping its members.</div>'+
-   '<div class="section-title">Elements (top to bottom)</div>'+controls+
-   '<div class="section-title">Include elements</div>'+
-   template.elements.filter(e=>!groupFor(e.id,template)||groupFor(e.id,template)===g)
-    .map(e=>checkbox(e.name,key+'member.'+e.id,g.members.includes(e.id))).join('')+
-   '<div class="inspector-action"><button data-action="layout-group-delete" data-group="'+escapeHTML(g.id)+'">Remove group</button></div>',true);
- }
- return out+'<div class="inspector-action"><button data-action="layout-group-add">Add vertical layout group</button></div>';
-}
 export function renderInspector(){
  const box=$('#inspector') as HTMLElement;
  rememberFolds(box);
@@ -338,7 +324,6 @@ export function renderInspector(){
     <div class="small" style="padding:4px 0 12px" id="templatePixelReadout">${sizeReadout()}</div><div class="small">${guideReadout()}</div>`,true)+
    fold('setup-guides','Trim and safe area guides',guideSettingsHtml(S.template,field,selectionField,checkbox,guideReadout()))+
 
-   fold('setup-layout-groups','Dynamic layout groups',layoutGroupsHtml())+
    fold('setup-background','Background',field('Background colour','template.background',S.template.background,'color'),true)+
    fold('setup-rendering','Rendering',
     selectionField('PNG resolution','template.dpi',[[150,'150 DPI'],[300,'300 DPI'],[450,'450 DPI'],[600,'600 DPI']],S.template.dpi)+
@@ -357,8 +342,29 @@ export function renderInspector(){
  const dimensionValue=(value:number)=>unit==='px'?value/f:fmt(value/f);
  panes.layout+=`<div class="section-title">Position and size (${unit})</div><div class="fields-two">${field('X ('+unit+')','x',dimensionValue(geometry.x),'number','step="any"')}${field('Y ('+unit+')','y',dimensionValue(geometry.y),'number','step="any"')}${field('Width ('+unit+')','w',dimensionValue(geometry.w),'number','min="0.01" step="any"')}${field('Height ('+unit+')','h',dimensionValue(geometry.h),'number','min="0.01" step="any"')}</div><div class="small" style="padding:4px 0 12px" id="elementPixelReadout">${elementReadout()}</div>`;
  panes.layout+=checkbox('Lock position','locked',e.locked);
- const layoutGroup=groupFor(raw.id);
- if(layoutGroup)panes.layout+='<div class="small">Vertical position is controlled by layout group: '+escapeHTML(layoutGroup.name)+'. Change group membership, order and spacing in Template → Card setup → Dynamic layout groups. Vertical edge anchors are inactive while grouped.</div>';
+ const parent=parentFrame(raw);
+ if(S.mode==='template')panes.layout+=selectionField('Parent frame','parentId',[['','None (canvas)'],...S.template.elements.filter(candidate=>candidate.kind==='frame'&&canParent(raw,candidate.id)).map(candidate=>[candidate.id,candidate.name])],raw.parentId||'');
+ if(parent)panes.layout+='<div class="small">Contained in '+escapeHTML(parent.name)+'. Stacked frames control child alignment; element anchors apply when outside a frame.</div>';
+ if(raw.kind==='frame'){
+  const alignments=[['start','Start'],['center','Centre'],['end','End']];
+  const children=S.template.elements.filter(child=>child.parentId===raw.id);
+  const distance=(label,key)=>field(label+' ('+unit+')',key,dimensionValue(e[key]||0),'number','min="0" step="any"');
+  panes.layout+=fold('frame-layout','Frame layout',
+   selectionField('Layout','frameLayout',[['free','Free positioning'],['vertical','Vertical stack'],['horizontal','Horizontal stack']],e.frameLayout||'free')+
+   checkbox('Fit width to contents','autoWidth',e.autoWidth===true)+checkbox('Fit height to contents','autoHeight',e.autoHeight===true)+
+   (e.frameLayout==='free'?'':distance('Gap','frameGap')+
+    selectionField('Horizontal alignment','frameAlignX',[...alignments,['preserve','Keep child X']],e.frameAlignX||'start')+
+    selectionField('Vertical alignment','frameAlignY',[...alignments,['preserve','Keep child Y']],e.frameAlignY||'start'))+
+   '<div class="fields-two">'+distance('Left padding','framePaddingLeft')+distance('Right padding','framePaddingRight')+distance('Top padding','framePaddingTop')+distance('Bottom padding','framePaddingBottom')+'</div>',true);
+  if(S.mode==='template')panes.layout+=fold('frame-children','Children (layout order)',
+   children.map((child,i)=>'<div class="asset-row"><div class="asset-title">'+escapeHTML(child.name)+'</div><div class="asset-actions">'+
+    '<button data-action="frame-select-child" data-child="'+escapeHTML(child.id)+'">Select</button>'+
+    '<button data-action="frame-child-up" data-child="'+escapeHTML(child.id)+'" '+(i===0?'disabled':'')+'>Up</button>'+
+    '<button data-action="frame-child-down" data-child="'+escapeHTML(child.id)+'" '+(i===children.length-1?'disabled':'')+'>Down</button>'+
+    '<button data-action="frame-remove-child" data-child="'+escapeHTML(child.id)+'">Remove</button></div></div>').join('')+
+   selectionField('Add existing element','frameAddChild',[['','Choose…'],...S.template.elements.filter(child=>!child.parentId&&child.id!==raw.id&&canParent(child,raw.id)).map(child=>[child.id,child.name])],'')+
+   '<div class="small">Use the Parent frame control on any element to move it between frames.</div>',true);
+ }
  if(raw.kind==='text'){
   const isolated=isolatedTextId()===raw.id;
   panes.layout+=`<div class="inspector-action"><button class="secondary" data-action="${isolated?'finish-text-isolation':'isolate-text'}" ${e.locked?'disabled title="Unlock the text box to move it"':''}>${isolated?'Done independent editing':'Move/resize text independently'}</button></div><div class="small" style="padding:0 0 12px">Double-click (double-tap on mobile) to edit this text box without moving or resizing objects anchored to it. Their links stay intact.</div>`;
@@ -388,11 +394,23 @@ export function renderInspector(){
     field('Offset ('+unit+')','anchorOffset'+side,dimensionValue(actualOffset),'number','step="any"')+
     '</div>':'')+'</div>';
  }).join('');
- panes.layout+=fold('anchor-edges','Element anchoring',
+ if(!parent)panes.layout+=fold('anchor-edges','Element anchoring',
   selectionField('Anchor to element','anchorTargetId',[['','None'],...possibleTargets.map(item=>[item.id,item.name])],targetId)+
   (targetId?'<div class="small" style="padding:0 0 8px">Select matching or opposite edges and set a signed offset.</div>'+anchorFields:
    '<div class="small" style="padding:0 0 8px">Choose an element to enable edge anchors.</div>'));
- if(S.mode==='template')panes.content+=field('Element name (spreadsheet column)','name',raw.name);
+ if(!parent){
+  const options=[['','Canvas edge'],...possibleTargets.map(item=>[item.id,item.name])];
+  const alignments=[['none','Off'],['start','Start'],['center','Centre'],['end','End']];
+  const boundary=(side,label)=>selectionField(label,'region'+side+'Id',options,e['region'+side+'Id']||'')+
+   field(label+' margin ('+unit+')','region'+side+'Margin',dimensionValue(e['region'+side+'Margin']||0),'number','min="0" step="any"');
+  panes.layout+=fold('region-anchors','Align within boundaries',
+   selectionField('Horizontal alignment','regionAlignX',alignments,e.regionAlignX||'none')+
+   (e.regionAlignX&&e.regionAlignX!=='none'?boundary('Left','Left boundary')+boundary('Right','Right boundary'):'')+
+   selectionField('Vertical alignment','regionAlignY',alignments,e.regionAlignY||'none')+
+   (e.regionAlignY&&e.regionAlignY!=='none'?boundary('Top','Upper boundary')+boundary('Bottom','Lower boundary'):'')+
+   '<div class="small">Uses the space between visible boundaries. A hidden boundary falls back to the canvas edge. Alignment moves the element without resizing it.</div>');
+ }
+ if(S.mode==='template')panes.content+=field(raw.kind==='frame'?'Frame name':'Element name (spreadsheet column)','name',raw.name);
  else panes.content+=`<div class="warn">Changes here affect only <b>${escapeHTML(card()?.name)}</b>. Switch to Template to edit every card.</div>`;
  if(raw.kind==='text'){
   if(S.mode==='template')panes.content+=`<div class="field"><label for="defaultCardText">Default text</label><textarea id="defaultCardText" ${editorScope()} data-prop="text">${escapeHTML(e.text)}</textarea></div>`;
@@ -474,6 +492,7 @@ export function renderInspector(){
    `<div class="small" style="padding:0 0 10px">Shadows follow visible text, fills, borders and image transparency. Choose Add or Merge for overlapping shadows in Card setup.</div>`,true);
  }
  panes.rules+=`<div class="section-title">Visibility</div>`+checkbox('Hide element','hidden',e.hidden);
+ if(raw.kind==='frame')panes.rules+=checkbox('Invisible if no visible children','invisibleIfEmpty',e.invisibleIfEmpty!==false);
  if(raw.kind==='text')panes.rules+=checkbox('Invisible if empty','invisibleIfEmpty',e.invisibleIfEmpty!==false)+
   `<div class="small" style="padding:0 0 12px">Hides the whole text box on cards where its value is empty.</div>`;
  if(raw.kind==='image'||raw.kind==='shape'){
@@ -503,6 +522,17 @@ export function patchElement(id,patch){
  const raw=templateEl(id);if(!raw)return;
  const before=effective(raw),visual=elementGeometry(raw);
  const p={...patch};
+ const parent=parentFrame(raw);
+ if(parent){
+  // Inspector and pointer gestures use canvas coordinates; persist local offsets.
+  const pe=effective(parent);
+  if(Object.prototype.hasOwnProperty.call(p,'x')){
+   if(!pe.frameLayout||pe.frameLayout==='free'||(pe.frameLayout==='vertical'&&pe.frameAlignX==='preserve'))p.x=before.x+(p.x-visual.x);else delete p.x;
+  }
+  if(Object.prototype.hasOwnProperty.call(p,'y')){
+   if(!pe.frameLayout||pe.frameLayout==='free'||(pe.frameLayout==='horizontal'&&pe.frameAlignY==='preserve'))p.y=before.y+(p.y-visual.y);else delete p.y;
+  }
+ }
  const legacyLinkChanged=raw.kind!=='text'&&
   Object.prototype.hasOwnProperty.call(p,'linkedTextId')&&p.linkedTextId!==before.linkedTextId&&before.anchorTargetId===undefined;
  if(legacyLinkChanged){
@@ -511,6 +541,7 @@ export function patchElement(id,patch){
    anchorOffsetLeft:undefined,anchorOffsetRight:undefined,anchorOffsetTop:undefined,anchorOffsetBottom:undefined});
  }
  const after={...before,...p};
+ for(const key of ['regionLeftId','regionRightId','regionTopId','regionBottomId'])if(p[key]&&wouldAnchorCycle(after,p[key]))return;
  const targetChanged=Object.prototype.hasOwnProperty.call(p,'anchorTargetId')&&p.anchorTargetId!==before.anchorTargetId;
  const anchorsChanged=anchorEdges.some(side=>Object.prototype.hasOwnProperty.call(p,'anchor'+side));
  const mappingsChanged=anchorEdges.some(side=>Object.prototype.hasOwnProperty.call(p,'anchorTarget'+side));
@@ -542,7 +573,7 @@ export function patchElement(id,patch){
  }else Object.assign(raw,p);
 }
 export function chooseCard(i){S.mode='cards';S.cardIndex=clamp(i,0,S.cards.length-1);if(S.side==='back'&&!assignedTemplate(S.cardIndex,'back'))S.side='front';syncEditorTemplate();repaint()}
-export function addElement(kind){const {w,h}=sizePx(),n=S.template.elements.filter(e=>e.kind===kind).length+1;const e=makeElement(kind,{name:uniqName(kind==='text'?`Text ${n}`:kind==='image'?`Image ${n}`:`Shape ${n}`),x:Math.round(w*.15),y:Math.round(h*.15),w:Math.round(w*.7),h:kind==='image'?Math.round(h*.38):kind==='shape'?Math.round(h*.17):65,text:'New text',fontSize:18});if(S.mode==='cards')ensureCardExtras(card()).push(e);else S.template.elements.push(e);S.selected=e.id;repaint()}
+export function addElement(kind){if(kind==='frame'&&S.mode!=='template')return;const selected=S.mode==='template'?templateEl(S.selected):null,parent=selected?.kind==='frame'?selected:null;const size=parent?elementGeometry(parent):sizePx(),w=Math.max(32,size.w),h=Math.max(32,size.h),n=S.template.elements.filter(e=>e.kind===kind).length+1;const e=makeElement(kind,{name:uniqName(kind==='text'?`Text ${n}`:kind==='image'?`Image ${n}`:kind==='frame'?`Frame ${n}`:`Shape ${n}`),x:Math.round(w*.15),y:Math.round(h*.15),w:Math.round(w*.7),h:kind==='image'?Math.round(h*.38):kind==='shape'||kind==='frame'?Math.round(h*.17):65,text:'New text',fontSize:18,...(parent?{parentId:parent.id,x:0,y:0}: {})});if(S.mode==='cards')ensureCardExtras(card()).push(e);else S.template.elements.push(e);S.selected=e.id;repaint()}
 
 
 export function setKnownFonts(fonts: string[]) { knownFonts=[...new Set([...fontOptions,...knownFonts,...fonts])].sort((a,b)=>a.localeCompare(b)); }
