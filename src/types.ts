@@ -56,7 +56,9 @@ export interface CardElement {
   singleImage?: string;
 }
 export type ShadowOverlapMode = 'add' | 'merge';
-export interface CardTemplate { id?:string; guides?:CardGuides; shadowOverlapMode?: ShadowOverlapMode; name: string; width: number; height: number; unit: Units; dpi: number; background: string; elements: CardElement[]; }
+/** Ordered vertical layout in stable 96-DPI design coordinates. */
+export interface LayoutGroup {id:string;name:string;members:string[];gap:number;topMargin:number;bottomMargin:number;topId:string;bottomId:string;align:'start'|'center'|'end';}
+export interface CardTemplate { layoutGroups?:LayoutGroup[]; id?:string; guides?:CardGuides; shadowOverlapMode?: ShadowOverlapMode; name: string; width: number; height: number; unit: Units; dpi: number; background: string; elements: CardElement[]; }
 export interface ImageAsset { name: string; data: string; }
 export interface ImageSet { id: string; name: string; images: ImageAsset[]; }
 export interface CardSet {id:string;name:string;frontTemplateId:string;backTemplateId?:string;}

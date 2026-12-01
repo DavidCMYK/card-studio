@@ -2,6 +2,7 @@
 import type { CardElement, CardTemplate, CardSide } from './types';
 import { S, cardExtras } from './model';
 import { layoutTextBox } from './text-layout';
+import {groupFor,groupVisible,boundaryEligible,stackPositions,groupBounds} from './layout-groups';
 
 export type Edge = 'Left'|'Right'|'Top'|'Bottom';
 export type Rect = {x:number;y:number;w:number;h:number};
@@ -51,7 +52,32 @@ const offset=(e:CardElement,side:Edge,child:Rect,source:Rect):number=>{
 };
 /** Resolve linked elements recursively without mutating the stored template geometry. */
 export function elementGeometry(raw:CardElement,ci=S.cardIndex,mode:'cards'|'template'=S.mode,template:CardTemplate=S.template,side:CardSide=S.side||'front',ancestors:Set<string>=new Set()):Rect{
- const e=effective(raw,ci,mode);
+ const group=groupFor(raw.id,template);
+ const marker=group?'@layout:'+group.id:'';
+ if(!group||ancestors.has(marker)||ancestors.has(raw.id))
+  return anchoredGeometry(raw,ci,mode,template,side,ancestors,!!group);
+ const chain=new Set(ancestors);chain.add(marker);
+ const own=anchoredGeometry(raw,ci,mode,template,side,chain,true);
+ if(!groupVisible(raw,ci,mode,template,side))return own;
+ const members=[...new Set(group.members)].map(id=>template.elements.find(e=>e.id===id))
+  .filter(e=>e&&groupFor(e.id,template)===group&&groupVisible(e,ci,mode,template,side)) as CardElement[];
+ const geometry=members.map(member=>member.id===raw.id?own:anchoredGeometry(member,ci,mode,template,side,chain,true));
+ const boundary=(id:string,edge:'Top'|'Bottom')=>{
+  if(!id||!boundaryEligible(id,template,mode==='cards'?ci:undefined))return undefined;
+  const target=template.elements.find(e=>e.id===id);
+  if(!target||!groupVisible(target,ci,mode,template,side))return undefined;
+  const r=elementGeometry(target,ci,mode,template,side,chain);
+  return edge==='Top'?r.y:r.y+r.h;
+ };
+ const [top,bottom]=groupBounds(group,template,boundary(group.topId,'Bottom'),boundary(group.bottomId,'Top'));
+ const index=members.findIndex(e=>e.id===raw.id);
+ const ys=stackPositions(geometry.map(r=>r.h),group,top,bottom);
+ return index<0?own:{...own,y:ys[index]};
+}
+function anchoredGeometry(raw:CardElement,ci:number,mode:'cards'|'template',template:CardTemplate,side:CardSide,ancestors:Set<string>,grouped=false):Rect{
+ const resolved=effective(raw,ci,mode);
+ // The group owns vertical placement; horizontal edge anchoring and text measurement remain active.
+ const e=grouped?{...resolved,anchorTop:false,anchorBottom:false}:resolved;
  const base:Rect=e.kind==='text'?textGeometry(raw,ci,mode):{x:e.x,y:e.y,w:e.w,h:e.h};
  if(!hasAnchors(e)||ancestors.has(raw.id))return base;
  const sourceRaw=linkedSource(e,ci,mode,template,side);

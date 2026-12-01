@@ -21,13 +21,17 @@ export function cloneTemplate(source:CardTemplate,name:string):CardTemplate{
  const copy=structuredClone(source);
  const mapping=new Map<string,string>();
  for(const el of copy.elements){const newId=uid();mapping.set(el.id,newId);el.id=newId;}
- for(const el of copy.elements)if(el.linkedTextId)el.linkedTextId=mapping.get(el.linkedTextId)||'';
+ for(const el of copy.elements){
+  if(el.linkedTextId)el.linkedTextId=mapping.get(el.linkedTextId)||'';
+  if(el.anchorTargetId)el.anchorTargetId=mapping.get(el.anchorTargetId)||'';
+ }
+ if(Array.isArray(copy.layoutGroups))copy.layoutGroups=copy.layoutGroups.filter(g=>g&&Array.isArray(g.members)).map(g=>({...g,id:uid(),members:g.members.map(id=>mapping.get(id)).filter(Boolean),topId:mapping.get(g.topId)||'',bottomId:mapping.get(g.bottomId)||''}));
  copy.id=uid();copy.name=name;
  return copy;
 }
 export function createTemplate(source?:CardTemplate):CardTemplate{
  const template=source?cloneTemplate(source,uniqueTemplateName(source.name+' copy')):{
-  ...structuredClone(S.template),id:uid(),name:uniqueTemplateName('New template'),elements:[]
+  ...structuredClone(S.template),id:uid(),name:uniqueTemplateName('New template'),elements:[],layoutGroups:[]
  };
  S.templates!.push(template);
  selectProjectTemplate(template.id!);
@@ -43,6 +47,12 @@ export function removeTemplateElement(id:string):boolean{
  const index=template.elements.findIndex(element=>element.id===id);
  if(index<0)return false;
  template.elements.splice(index,1);
+ for(const g of template.layoutGroups||[]){
+  if(!g||!Array.isArray(g.members))continue;
+  g.members=g.members.filter(member=>member!==id);
+  if(g.topId===id)g.topId='';
+  if(g.bottomId===id)g.bottomId='';
+ }
  return true;
 }
 export function deleteTemplate(id:string):void{

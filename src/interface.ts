@@ -4,6 +4,7 @@ import {guideSettingsHtml} from './guide-ui';
 import { $ } from './dom';
 import { renderStage } from './preview';
 import { layoutTextBox } from './text-layout';
+import {groupsFor,groupFor,boundaryEligible} from './layout-groups';
 import { elementGeometry, offsetsForRect, anchorEdges, hasAnchors, anchorTargetId, sourceEdge, wouldAnchorCycle } from './anchor-layout';
 import {checkpoint,historyState} from './history';
 import {bundledFontFamilies} from './project-fonts';
@@ -104,7 +105,7 @@ function editorScope(){return `data-edit-owner="${escapeHTML(S.selected||'')}" d
 function isPixelLengthField(key:string):boolean{
  if(['borderWidth','radius','letterSpacing','shadowOffsetX','shadowOffsetY','shadowSpread','imgOffsetX','imgOffsetY'].includes(key))return true;
  if(['template.width','template.height','guide.cut.width','guide.cut.height','guide.safeZone.width','guide.safeZone.height','x','y','w','h','gutterLeft','gutterRight','gutterTop','gutterBottom','anchorOffsetLeft','anchorOffsetRight','anchorOffsetTop','anchorOffsetBottom'].includes(key))return S.template.unit==='px';
- return /^guide\.(bleed|safe|radius)\./.test(key)&&guidesFor(S.template).unit==='px';
+ return (/^layoutGroup\.[^.]+\.(gap|topMargin|bottomMargin)$/.test(key)&&S.template.unit==='px')||(/^guide\.(bleed|safe|radius)\./.test(key)&&guidesFor(S.template).unit==='px');
 }
 function field(label,key,value,type='text',extra=''){
  const pixel=type==='number'&&isPixelLengthField(key);
@@ -269,6 +270,35 @@ export function filterCardData(query:string){
   row.hidden=!(row.dataset.cardLabel||'').toLowerCase().includes(query.trim().toLowerCase());
  });
 }
+function layoutGroupsHtml(){
+ const template=S.template,unit=template.unit,factor=unitFactor(unit,template.dpi);
+ let out='<div class="small">Stack visible elements in a shared vertical area. The group controls Y; each element keeps its own X, width and height.</div>';
+ for(const g of groupsFor(template)){
+  const key='layoutGroup.'+g.id+'.',members=g.members.map(id=>template.elements.find(e=>e.id===id)).filter(Boolean);
+  const candidates=template.elements.filter(e=>boundaryEligible(e.id,template));
+  const options=[['','Canvas edge'],...candidates.map(e=>[e.id,e.name])];
+  const distance=(label,prop,value)=>field(label+' ('+unit+')',key+prop,fmt((value||0)/factor),'number','min="0" step="any"');
+  const controls=members.map((e,i)=>'<div class="asset-row"><div class="asset-title">'+escapeHTML(e.name)+'</div><div class="asset-actions">'+
+   '<button data-action="layout-member-up" data-group="'+escapeHTML(g.id)+'" data-member="'+escapeHTML(e.id)+'" '+(i===0?'disabled':'')+'>Up</button>'+
+   '<button data-action="layout-member-down" data-group="'+escapeHTML(g.id)+'" data-member="'+escapeHTML(e.id)+'" '+(i===members.length-1?'disabled':'')+'>Down</button>'+
+   '</div></div>').join('');
+  out+=fold('layout-group-'+g.id,g.name||'Layout group',
+   field('Group name',key+'name',g.name)+
+   selectionField('Vertical alignment',key+'align',[['start','Top'],['center','Centre'],['end','Bottom']],g.align)+
+   distance('Gap between visible elements','gap',g.gap)+
+   selectionField('Upper boundary (below element)',key+'topId',options,g.topId||'')+
+   distance('Upper margin','topMargin',g.topMargin)+
+   selectionField('Lower boundary (above element)',key+'bottomId',options,g.bottomId||'')+
+   distance('Lower margin','bottomMargin',g.bottomMargin)+
+   '<div class="small">Hidden boundary elements fall back to the canvas edge. If the stack is too tall, it starts at the upper boundary without shrinking or overlapping its members.</div>'+
+   '<div class="section-title">Elements (top to bottom)</div>'+controls+
+   '<div class="section-title">Include elements</div>'+
+   template.elements.filter(e=>!groupFor(e.id,template)||groupFor(e.id,template)===g)
+    .map(e=>checkbox(e.name,key+'member.'+e.id,g.members.includes(e.id))).join('')+
+   '<div class="inspector-action"><button data-action="layout-group-delete" data-group="'+escapeHTML(g.id)+'">Remove group</button></div>',true);
+ }
+ return out+'<div class="inspector-action"><button data-action="layout-group-add">Add vertical layout group</button></div>';
+}
 export function renderInspector(){
  const box=$('#inspector') as HTMLElement;
  rememberFolds(box);
@@ -308,6 +338,7 @@ export function renderInspector(){
     <div class="small" style="padding:4px 0 12px" id="templatePixelReadout">${sizeReadout()}</div><div class="small">${guideReadout()}</div>`,true)+
    fold('setup-guides','Trim and safe area guides',guideSettingsHtml(S.template,field,selectionField,checkbox,guideReadout()))+
 
+   fold('setup-layout-groups','Dynamic layout groups',layoutGroupsHtml())+
    fold('setup-background','Background',field('Background colour','template.background',S.template.background,'color'),true)+
    fold('setup-rendering','Rendering',
     selectionField('PNG resolution','template.dpi',[[150,'150 DPI'],[300,'300 DPI'],[450,'450 DPI'],[600,'600 DPI']],S.template.dpi)+
@@ -326,6 +357,8 @@ export function renderInspector(){
  const dimensionValue=(value:number)=>unit==='px'?value/f:fmt(value/f);
  panes.layout+=`<div class="section-title">Position and size (${unit})</div><div class="fields-two">${field('X ('+unit+')','x',dimensionValue(geometry.x),'number','step="any"')}${field('Y ('+unit+')','y',dimensionValue(geometry.y),'number','step="any"')}${field('Width ('+unit+')','w',dimensionValue(geometry.w),'number','min="0.01" step="any"')}${field('Height ('+unit+')','h',dimensionValue(geometry.h),'number','min="0.01" step="any"')}</div><div class="small" style="padding:4px 0 12px" id="elementPixelReadout">${elementReadout()}</div>`;
  panes.layout+=checkbox('Lock position','locked',e.locked);
+ const layoutGroup=groupFor(raw.id);
+ if(layoutGroup)panes.layout+='<div class="small">Vertical position is controlled by layout group: '+escapeHTML(layoutGroup.name)+'. Change group membership, order and spacing in Template → Card setup → Dynamic layout groups. Vertical edge anchors are inactive while grouped.</div>';
  if(raw.kind==='text'){
   const isolated=isolatedTextId()===raw.id;
   panes.layout+=`<div class="inspector-action"><button class="secondary" data-action="${isolated?'finish-text-isolation':'isolate-text'}" ${e.locked?'disabled title="Unlock the text box to move it"':''}>${isolated?'Done independent editing':'Move/resize text independently'}</button></div><div class="small" style="padding:0 0 12px">Double-click (double-tap on mobile) to edit this text box without moving or resizing objects anchored to it. Their links stay intact.</div>`;

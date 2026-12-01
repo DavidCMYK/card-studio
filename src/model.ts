@@ -135,7 +135,10 @@ export function visibleOnCard(raw: CardElement, cardIndex: number, mode: 'templa
  const el=overrides?{...raw,...overrides}:raw;
  if(el.hidden||!isExported(raw)||!isExported(el))return false;
  // Template PNG exports should still render default text/backgrounds, but no guides.
- if(mode!=='cards')return linkedTextVisibleInTemplate(raw,template);
+ if(mode!=='cards'){
+  if(el.kind==='text'&&Array.isArray(template.layoutGroups)&&template.layoutGroups.some(g=>Array.isArray(g?.members)&&g.members.includes(el.id))&&el.invisibleIfEmpty!==false&&String(el.text??'').trim()==='')return false;
+  return linkedTextVisibleInTemplate(raw,template);
+ }
  if(el.kind==='text')return el.invisibleIfEmpty===false||cardTextValue(raw,cardIndex).trim()!=='';
  if((el.kind==='shape'||el.kind==='image')&&el.linkedTextId){
   const source=[...template.elements,...cardExtras(S.cards[cardIndex],side)]

@@ -18,6 +18,7 @@ import { openImageManager, closeImageManager, renderImageManager, imageManagerAc
 import { layoutTextBox } from './text-layout';
 import { resizedRect, locksImageCornerAspect } from './resize';
 import { elementGeometry } from './anchor-layout';
+import {groupsFor,addLayoutGroup,boundaryEligible,setGroupMember,moveGroupMember} from './layout-groups';
 import {enterImageReposition,stopImageReposition,repositionImageId,imageDragPatch,imageScalePatch} from './image-reposition';
 import {enterTextIsolation,stopTextIsolation,isolatedTextId,patchTextIndependently} from './text-isolation';
 import {checkpoint,undo,redo,resetHistory} from './history';
@@ -198,6 +199,14 @@ case 'image-rotate-left':case 'image-rotate-right':{
  const angle=((Number(current.imgRotation||0)+step)%360+360)%360;
  patchElement(raw.id,{imgRotation:angle});repaint();break;
 }
+case 'layout-group-add':if(S.mode==='template'){addLayoutGroup(S.template);repaint()}break;
+case 'layout-group-delete':if(S.mode==='template'){
+ S.template.layoutGroups=groupsFor(S.template).filter(g=>g.id!==el?.dataset.group);repaint();
+}break;
+case 'layout-member-up':case 'layout-member-down':if(S.mode==='template'){
+ const g=groupsFor(S.template).find(g=>g.id===el?.dataset.group);
+ if(g){moveGroupMember(g,el?.dataset.member,action==='layout-member-up'?-1:1);repaint()}
+}break;
 case 'scan-fonts':void scanFonts();break;
 case 'browse-fonts':toggleFontBrowser();break;
 case 'choose-font':{
@@ -226,6 +235,22 @@ async function scanFonts(){
  }
 }
 function handleProp(input){const key=input.dataset.prop;if(!key)return;let v=input.type==='checkbox'?input.checked:input.value;
+ if(key.startsWith('layoutGroup.')){
+  if(S.mode!=='template')return;
+  const [,id,prop,member]=key.split('.');
+  const g=groupsFor(S.template).find(g=>g.id===id);
+  if(!g)return;
+  if(prop==='member')setGroupMember(S.template,g,member,Boolean(v));
+  else if(prop==='name')g.name=String(v);
+  else if(prop==='align'&&(v==='start'||v==='center'||v==='end'))g.align=v;
+  else if(prop==='topId'||prop==='bottomId'){
+   const target=String(v);if(!target||boundaryEligible(target,S.template))g[prop]=target;
+  }else if(prop==='gap'||prop==='topMargin'||prop==='bottomMargin'){
+   const n=Number(v);
+   if(v!==''&&Number.isFinite(n)&&n>=0)g[prop]=px(S.template.unit==='px'?Math.round(n):n,S.template.unit,S.template.dpi);
+  }
+  return;
+ }
  if(key.startsWith('guide.')){
   const g=guidesFor(S.template),parts=key.split('.');
   try{

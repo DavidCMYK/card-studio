@@ -5,6 +5,7 @@ import { $ } from './dom';
 import { getImageData, cacheImage, imgBox } from './image-sets';
 import { layoutTextBox } from './text-layout';
 import { elementGeometry } from './anchor-layout';
+import {groupFor,groupVisible} from './layout-groups';
 import {repositionImageId} from './image-reposition';
 import {isolatedTextId} from './text-isolation';
 import { previewShadow, previewTextContent, hasShadow, makeElementAlpha, depthMergedShadowPasses, ElementAlpha, ShadowGraphic } from './shadow';
@@ -27,7 +28,7 @@ export function renderStage(){const st=$('#stage'),{w,h}=sizePx(),z=S.zoom;
  const mergeMode=S.template.shadowOverlapMode==='merge';
  const visibleElements:{html:string;shadow:ShadowGraphic|null;alpha:ElementAlpha|null;x:number;y:number}[]=[];
  for(const raw of layerEls()){
-  const e=effective(raw);if(S.mode==='template'?(e.hidden||!linkedTextVisibleInTemplate(raw,S.template)):!visibleOnCard(raw,S.cardIndex,'cards'))continue;
+  const e=effective(raw);if(S.mode==='template'?(e.hidden||!linkedTextVisibleInTemplate(raw,S.template)||(groupFor(raw.id)&&S.selected!==raw.id&&!groupVisible(raw,S.cardIndex,'template',S.template,S.side||'front'))):!visibleOnCard(raw,S.cardIndex,'cards'))continue;
   const selected=S.selected===raw.id,repositioning=activeImage===raw.id,independent=activeText===raw.id,src=getImageData(raw,S.cardIndex,S.mode);const geom=elementGeometry(raw,S.cardIndex,S.mode);let content='',ghost='';
   if(repositioning){
    const hint=document.querySelector('#imageRepositionHint');
