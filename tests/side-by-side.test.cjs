@@ -2,6 +2,9 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const model=require('../.build/model.js');
 const {renderStage}=require('../.build/preview.js');
 const {renderCardControl}=require('../.build/interface.js');
+// The preview emits one span per wrapped line; compare the rendered words,
+// not the incidental line breaks determined by the font metrics.
+const renderedText=html=>Array.from(html.matchAll(/<span class="txt-line">([^<]*)<\/span>/g),m=>m[1]).join(' ');
 function setup(){
  const s=model.initial(),front=s.template,back={...structuredClone(front),id:'back',name:'Back',elements:[model.makeElement('text',{text:'BACK DEFAULT'})]};
  front.elements=[model.makeElement('text',{text:'FRONT DEFAULT'})];
@@ -28,13 +31,13 @@ test('paired preview renders actual assigned front and back data at the same zoo
  try{
   model.setCardView('both');renderStage();renderCardControl();
   const a=node('#stage'),b=node('#secondaryStage');
-  assert.match(a.innerHTML,/FRONT CARD VALUE/);assert.match(b.innerHTML,/BACK CARD VALUE/);
+  assert.equal(renderedText(a.innerHTML),'FRONT CARD VALUE');assert.equal(renderedText(b.innerHTML),'BACK CARD VALUE');
   assert.equal(a.style.width,b.style.width);assert.equal(a.style.height,b.style.height);
   assert.equal(a.style.order,'0');assert.equal(b.style.order,'1');assert.equal(b.hidden,false);
   assert.match(node('#cardControl').innerHTML,/value="both" selected/);
   assert.equal(model.cardViewSize().w,2*model.sizePx().w);
   model.activateOtherSide();renderStage();
-  assert.match(a.innerHTML,/BACK CARD VALUE/);assert.match(b.innerHTML,/FRONT CARD VALUE/);
+  assert.equal(renderedText(a.innerHTML),'BACK CARD VALUE');assert.equal(renderedText(b.innerHTML),'FRONT CARD VALUE');
   assert.equal(a.style.order,'1');assert.equal(b.style.order,'0');
   model.setCardView('front');renderStage();assert.equal(b.hidden,true);assert.equal(b.innerHTML,'');
   model.setCardView('both');s.mode='template';model.syncEditorTemplate();renderStage();assert.equal(b.hidden,true);
