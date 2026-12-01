@@ -2,8 +2,7 @@
  * Element IDs, card data, and the authoritative elements array are retained. */
 import type {CardElement,CardTemplate} from './types';
 import {S,canParent,parentFrame,layerSiblings} from './model';
-import {elementGeometry,wouldAnchorCycle,offsetsForRect,introducesLayoutCycle} from './anchor-layout';
-import {measureElement} from './frame-layout';
+import {elementGeometry,wouldAnchorCycle,offsetsForRect,introducesLayoutCycle,textGeometry} from './anchor-layout';
 export type DropPlacement='before'|'after'|'inside'|'canvas';
 export type LayerDrop={targetId:string;placement:DropPlacement};
 type MovePlan={source:CardElement;parentId:string;neighbor?:CardElement;before:boolean;unchanged:boolean};
@@ -23,10 +22,9 @@ function planMove(template:CardTemplate,id:string,drop:LayerDrop):MovePlan|null{
   const index=siblings.indexOf(target!);if(index<0)return null;
   at=index+(drop.placement==='after'?1:0);
  }
- const parent=template.elements.find(e=>e.id===parentId);
- const forward=parent?.frameLayout==='horizontal'||parent?.frameLayout==='vertical';
  const neighbor=at<siblings.length?siblings[at]:siblings[at-1];
- const before=at<siblings.length?forward:!forward;
+ // The persisted array is back-to-front, at every depth.
+ const before=at===siblings.length;
  const unchanged=prior===parentId&&all.indexOf(source)===at;
  return {source,parentId,neighbor,before,unchanged};
 }
@@ -34,18 +32,18 @@ export function canDropLayer(template:CardTemplate,id:string,drop:LayerDrop):boo
  const p=planMove(template,id,drop);return !!p&&!p.unchanged;
 }
 /** Reparent only when membership changes; same-parent reorder does not touch
- * geometry. Auto layout can intentionally reposition a moved child. */
+ * geometry. */
 export function reparentElement(template:CardTemplate,child:CardElement,id:string):boolean{
  if(parentIdOf(child,template)===id||!canParent(child,id,template)||
    id&&wouldAnchorCycle(child,id,0,'template',template,'front'))return false;
  const visible=elementGeometry(child,0,'template',template,'front');
- const intrinsic=measureElement(child,0,'template',template,'front');
+ const intrinsic=child.kind==='text'?textGeometry(child,0,'template'):child;
  const parent=template.elements.find(e=>e.id===id&&e.kind==='frame');
  const origin=parent?elementGeometry(parent,0,'template',template,'front'):{x:0,y:0};
  const proposed={...child,parentId:id,
   x:visible.x-origin.x-(parent?.framePaddingLeft||0)+(child.x-intrinsic.x),
   y:visible.y-origin.y-(parent?.framePaddingTop||0)+(child.y-intrinsic.y)};
- // Preserve the canvas rectangle for active anchors on the newly allowed axes.
+ // Preserve the canvas rectangle for existing anchors.
  Object.assign(proposed,offsetsForRect(proposed,visible,0,'template',template,'front'));
  if(introducesLayoutCycle(proposed,0,'template',template,'front'))return false;
  Object.assign(child,proposed);

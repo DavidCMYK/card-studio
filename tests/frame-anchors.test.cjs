@@ -1,11 +1,11 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const model=require('../.build/model.js');
-const {elementGeometry,anchorAxisAvailable,offsetsForRect}=require('../.build/anchor-layout.js');
+const {elementGeometry,offsetsForRect}=require('../.build/anchor-layout.js');
 const {patchElement,renderInspector}=require('../.build/interface.js');
 const near=(a,b)=>assert.ok(Math.abs(a-b)<.001,`${a} != ${b}`);
-function setup(layout='free'){
+function setup(){
  const s=model.initial(),t=s.template;
- const frame=model.makeElement('frame',{name:'Parent',x:10,y:15,w:180,h:160,autoWidth:false,autoHeight:false,frameLayout:layout,frameGap:8,frameAlignX:'preserve',frameAlignY:'preserve'});
+ const frame=model.makeElement('frame',{name:'Parent',x:10,y:15,w:180,h:160,autoWidth:false,autoHeight:false});
  const a=model.makeElement('shape',{name:'First',parentId:frame.id,x:20,y:25,w:70,h:30});
  const b=model.makeElement('shape',{name:'Second',parentId:frame.id,x:90,y:70,w:50,h:30});
  t.elements=[frame,a,b];model.replaceState(s);
@@ -35,32 +35,20 @@ test('siblings may anchor on either free axis, including opposite edges',()=>{
  const old=b.anchorTargetId;
  patchElement(a.id,{anchorTargetId:b.id,anchorLeft:true});assert.notEqual(a.anchorTargetId,b.id);assert.equal(b.anchorTargetId,old);
 });
-test('vertical stack permits horizontal anchors, ignores vertical anchor flags, and reflows text before fitting height',()=>{
- const {frame,a,b}=setup('vertical');
- frame.autoHeight=true;frame.frameAlignX='center';
- a.kind='text';a.text='A longer description that wraps when the available width shrinks';a.fontSize=12;a.autoHeight=true;a.valign='top';
+test('a horizontally anchored text box reflows before the frame fits its height',()=>{
+ const {frame,a,b}=setup();frame.autoHeight=true;b.hidden=true;
+ a.kind='text';a.text='A longer description that wraps when the available width shrinks';a.fontSize=12;a.autoHeight=true;a.valign='top';a.y=0;
  patchElement(a.id,{anchorTargetId:frame.id,anchorLeft:true,anchorRight:true});
  patchElement(a.id,{anchorOffsetLeft:10,anchorOffsetRight:-10});
- a.anchorTop=true;a.anchorOffsetTop=99; // saved flag on stack-controlled axis remains dormant
- assert.equal(anchorAxisAvailable(a,'x'),true);assert.equal(anchorAxisAvailable(a,'y'),false);
  const first=elementGeometry(a),f1=elementGeometry(frame);
  patchElement(frame.id,{w:100});
- const next=elementGeometry(a),f2=elementGeometry(frame),after=elementGeometry(b);
+ const next=elementGeometry(a),f2=elementGeometry(frame);
  near(next.x,f2.x+10);near(next.w,80);near(next.y,f2.y);
- assert.ok(next.h>first.h);near(after.y,next.y+next.h+frame.frameGap);
- near(f2.h,next.h+frame.frameGap+after.h);assert.ok(f2.h>f1.h);
+ assert.ok(next.h>first.h);near(f2.h,next.h);assert.ok(f2.h>f1.h);
 });
-test('horizontal stack permits vertical anchors and preserves horizontal stacking',()=>{
- const {frame,a,b}=setup('horizontal');
- patchElement(a.id,{anchorTargetId:frame.id,anchorTop:true,anchorBottom:true});
- patchElement(a.id,{anchorOffsetTop:12,anchorOffsetBottom:-14});
- const g=elementGeometry(a),f=elementGeometry(frame);
- near(g.y,f.y+12);near(g.h,f.h-26);near(g.x,f.x);near(elementGeometry(b).x,g.x+g.w+frame.frameGap);
- assert.equal(anchorAxisAvailable(a,'x'),false);assert.equal(anchorAxisAvailable(a,'y'),true);
-});
-test('nested frames can anchor on their available axis, and children inherit the resolved frame dimensions',()=>{
- const {t,frame,a,b}=setup('vertical');
- const nested=model.makeElement('frame',{parentId:frame.id,frameLayout:'free',autoWidth:false,autoHeight:false,w:70,h:60,x:0,y:0});
+test('nested frames and children inherit resolved anchor dimensions',()=>{
+ const {t,frame,a,b}=setup();
+ const nested=model.makeElement('frame',{parentId:frame.id,autoWidth:false,autoHeight:false,w:70,h:60,x:0,y:0});
  a.parentId=nested.id;t.elements.push(nested);
  patchElement(nested.id,{anchorTargetId:frame.id,anchorLeft:true,anchorRight:true});
  patchElement(nested.id,{anchorOffsetLeft:5,anchorOffsetRight:-5});
@@ -89,14 +77,14 @@ test('free-frame region alignment uses parent edges, and an external target is u
  patchElement(b.id,{anchorTargetId:external.id,anchorLeft:true});
  patchElement(b.id,{anchorOffsetLeft:12});near(elementGeometry(b).x,external.x+12);
 });
-test('inspector shows only the stack-compatible anchor axes and includes the parent as a target',()=>{
- const {s,frame,a}=setup('vertical');a.anchorTargetId=frame.id;s.selected=a.id;
+test('inspector exposes all four anchor edges and the parent as a target',()=>{
+ const {s,frame,a}=setup();a.anchorTargetId=frame.id;s.selected=a.id;
  const nodes=new Map(),old=global.document;
  const get=key=>{if(!nodes.has(key))nodes.set(key,{innerHTML:'',textContent:'',style:{},classList:{toggle(){}}});return nodes.get(key);};
  global.document={querySelector:get,createElement(){return {getContext(){return null;}}}};
  try{renderInspector();const html=get('#inspector').innerHTML;
   assert.match(html,/Element anchoring/);assert.match(html,/Anchor left edge/);assert.match(html,/Anchor right edge/);
-  assert.doesNotMatch(html,/Anchor top edge|Anchor bottom edge/);assert.ok(html.includes('value="'+frame.id+'"'));
+  assert.match(html,/Anchor top edge/);assert.match(html,/Anchor bottom edge/);assert.ok(html.includes('value="'+frame.id+'"'));
  }finally{global.document=old;}
 });
 
@@ -133,4 +121,15 @@ test('moving an anchored element into a fitted frame cannot introduce a size cyc
  const saved=JSON.stringify(b);
  assert.equal(reparentElement(t,b,frame.id),false);
  assert.equal(JSON.stringify(b),saved);
+});
+
+test('frame inspector offers sizing and ordinary anchoring, without stacking or child order controls',()=>{
+ const {s,frame}=setup();s.selected=frame.id;
+ const nodes=new Map(),old=global.document;
+ const get=key=>{if(!nodes.has(key))nodes.set(key,{innerHTML:'',textContent:'',style:{},classList:{toggle(){}}});return nodes.get(key);};
+ global.document={querySelector:get,createElement(){return {getContext(){return null;}}}};
+ try{renderInspector();const html=get('#inspector').innerHTML;
+  assert.match(html,/Fit width to contents/);assert.match(html,/Fit height to contents/);
+  assert.match(html,/Element anchoring/);assert.doesNotMatch(html,/Vertical stack|Horizontal stack|frameLayout|frameAlign|frame-child-up|frame-child-down|frameAddChild/);
+ }finally{global.document=old;}
 });

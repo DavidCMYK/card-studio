@@ -19,7 +19,7 @@ export const fmt=v=>String(Math.round(v*100)/100);
 export type OpacityComponent = 'fillOpacity'|'borderOpacity'|'textOpacity';
 export const opacityFor=(e: CardElement,component: OpacityComponent)=>clamp(Number(e[component]??e.opacity??100)||0,0,100)/100;
 export const textKinds=['text','image'];
-export const makeElement=(kind: ElementKind,parts: Partial<CardElement> = {}): CardElement =>({id:uid(),kind,name:kind==='text'?'Text':kind==='image'?'Artwork':kind==='frame'?'Frame':'Shape',x:22,y:35,w:195,h:55,locked:false,hidden:false,includeInExport:true,includeInDataExport:true,invisibleIfEmpty:true,linkedTextId:'',anchorLeft:false,anchorRight:false,anchorTop:false,anchorBottom:false,shape:'rect',radius:0,fillMode:kind==='shape'?'solid':'none',fill1:'#ffffff',fill2:'#dde5f1',gradientAngle:90,borderWidth:0,borderColor:'#233b58',shadowEnabled:false,shadowColor:'#000000',shadowOpacity:65,shadowOffsetX:0,shadowOffsetY:0,shadowSpread:0,opacity:100,fillOpacity:100,borderOpacity:100,textOpacity:100,text:'Text',font:'Georgia',fontSize:19,fontWeight:400,italic:false,underline:false,color:'#152b43',align:'left',valign:'middle',lineHeight:1.18,letterSpacing:0,autoWidth:false,autoHeight:false,...(kind==='frame'?{frameLayout:'vertical' as const,frameGap:8,framePaddingLeft:0,framePaddingRight:0,framePaddingTop:0,framePaddingBottom:0,frameAlignX:'center' as const,frameAlignY:'start' as const,autoHeight:true,invisibleIfEmpty:true,includeInDataExport:false}:{}),gutterLeft:0,gutterRight:0,gutterTop:0,gutterBottom:0,imageFit:'cover',imgScale:1,imgOffsetX:0,imgOffsetY:0,imgFlipX:false,imgFlipY:false,imgRotation:0,autoSet:'',autoMode:'cycle',singleImage:'',...parts});
+export const makeElement=(kind: ElementKind,parts: Partial<CardElement> = {}): CardElement =>({id:uid(),kind,name:kind==='text'?'Text':kind==='image'?'Artwork':kind==='frame'?'Frame':'Shape',x:22,y:35,w:195,h:55,locked:false,hidden:false,includeInExport:true,includeInDataExport:true,invisibleIfEmpty:true,linkedTextId:'',anchorLeft:false,anchorRight:false,anchorTop:false,anchorBottom:false,shape:'rect',radius:0,fillMode:kind==='shape'?'solid':'none',fill1:'#ffffff',fill2:'#dde5f1',gradientAngle:90,borderWidth:0,borderColor:'#233b58',shadowEnabled:false,shadowColor:'#000000',shadowOpacity:65,shadowOffsetX:0,shadowOffsetY:0,shadowSpread:0,opacity:100,fillOpacity:100,borderOpacity:100,textOpacity:100,text:'Text',font:'Georgia',fontSize:19,fontWeight:400,italic:false,underline:false,color:'#152b43',align:'left',valign:'middle',lineHeight:1.18,letterSpacing:0,autoWidth:false,autoHeight:false,...(kind==='frame'?{framePaddingLeft:0,framePaddingRight:0,framePaddingTop:0,framePaddingBottom:0,autoHeight:true,invisibleIfEmpty:true,includeInDataExport:false}:{}),gutterLeft:0,gutterRight:0,gutterTop:0,gutterBottom:0,imageFit:'cover',imgScale:1,imgOffsetX:0,imgOffsetY:0,imgFlipX:false,imgFlipY:false,imgRotation:0,autoSet:'',autoMode:'cycle',singleImage:'',...parts});
 export const initialElements=()=>[
 makeElement('shape',{name:'Card background',x:0,y:0,w:px(63,'mm'),h:px(88,'mm'),fillMode:'gradient',fill1:'#fcfaf4',fill2:'#dce7ed',gradientAngle:180}),
 makeElement('shape',{name:'Artwork surround',x:8,y:42,w:222,h:169,fillMode:'solid',fill1:'#fdfdfc',borderWidth:1.5,borderColor:'#6c8297'}),
@@ -47,20 +47,26 @@ export function loadedProject(value:Partial<StudioProject>):StudioProject{
   selectedTemplateId:value.selectedTemplateId
  };
 }
-/** Convert the former test-only group format into ordinary frame elements. */
+/** Discard obsolete test-build stacking settings, without changing the saved
+ * positions, anchors, depth order, membership or per-card data. */
+function removeObsoleteFrameSettings(e:Partial<CardElement>):void{
+ const legacy=e as unknown as Record<string,unknown>;
+ for(const key of ['frameLayout','frameGap','frameAlignX','frameAlignY'])delete legacy[key];
+}
+/** Convert former test-only group records to ordinary frames. */
 export function migrateLayoutGroups(template:CardTemplate):void{
+ for(const e of template.elements)removeObsoleteFrameSettings(e);
  if(!Array.isArray(template.layoutGroups))return;
  for(const g of template.layoutGroups){
   if(!g||!Array.isArray(g.members))continue;
   const members=g.members.map(id=>template.elements.find(e=>e.id===id&&!e.parentId)).filter(Boolean) as CardElement[];
   if(!members.length)continue;
   const frame=makeElement('frame',{name:g.name||'Frame',x:0,y:0,w:px(template.width,template.unit,template.dpi),h:1,
-   frameLayout:'vertical',autoWidth:false,autoHeight:true,frameAlignX:'preserve',frameGap:g.gap,
+   autoWidth:false,autoHeight:true,
    regionAlignY:g.align||'center',regionTopId:g.topId||'',regionBottomId:g.bottomId||'',regionTopMargin:g.topMargin,regionBottomMargin:g.bottomMargin});
   const first=Math.min(...members.map(e=>template.elements.indexOf(e)));
-  // The old groups had their own explicit order; preserve it on migration.
-  for(const member of members){member.parentId=frame.id;template.elements.splice(template.elements.indexOf(member),1);}
-  template.elements.splice(first,0,frame,...members);
+  for(const member of members)member.parentId=frame.id;
+  template.elements.splice(first,0,frame);
  }
  delete template.layoutGroups;
 }
@@ -89,6 +95,7 @@ export function normalizeProject(value:StudioProject):StudioProject{
  for(const card of value.cards||[]){
   if(!card.setId||!setIds.has(card.setId))card.setId=value.cardSets[0].id;
   card.values??={};card.overrides??={};card.extraElements??=[];
+  for(const e of [...card.extraElements,...(card.backExtraElements||[]),...Object.values(card.overrides)])removeObsoleteFrameSettings(e);
  }
  if(!templateIds.has(value.selectedTemplateId||''))value.selectedTemplateId=value.templates[0].id;
  if(value.side!=='back')value.side='front';
@@ -158,13 +165,11 @@ export function paintOrder(elements:CardElement[]):CardElement[]{
  for(const e of elements)visit(e); // malformed cycles cannot drop layers or recurse forever
  return out;
 }
-/** Layers show the frontmost root/free-positioned elements first, but the
- * actual reading/stacking order inside a horizontal or vertical frame. */
+/** Every layer list is frontmost-first, including the children of a frame. */
 export function layerSiblings(elements:CardElement[],parentId=''):CardElement[]{
- const parent=elements.find(e=>e.id===parentId&&e.kind==='frame');
  const ids=new Set(elements.filter(e=>e.kind==='frame').map(e=>e.id));
  const siblings=elements.filter(e=>(e.parentId&&ids.has(e.parentId)?e.parentId:'')===parentId);
- return parent&&(parent.frameLayout==='vertical'||parent.frameLayout==='horizontal')?siblings:siblings.reverse();
+ return siblings.reverse();
 }
 export function layerDisplayOrder(elements:CardElement[]):CardElement[]{
  const result:CardElement[]=[],seen=new Set<string>();

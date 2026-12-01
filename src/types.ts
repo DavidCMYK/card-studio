@@ -9,11 +9,7 @@ export interface CardElement {
   locked: boolean; hidden: boolean;
   /** A child retains its ID and data; x/y are relative to its immediate parent frame. */
   parentId?:string;
-  frameLayout?:'free'|'horizontal'|'vertical';
-  frameGap?:number;
   framePaddingLeft?:number;framePaddingRight?:number;framePaddingTop?:number;framePaddingBottom?:number;
-  frameAlignX?:'start'|'center'|'end'|'preserve';
-  frameAlignY?:'start'|'center'|'end'|'preserve';
   /** Align inside a region bounded by canvas edges or visible elements. */
   regionAlignX?:'none'|'start'|'center'|'end';
   regionAlignY?:'none'|'start'|'center'|'end';

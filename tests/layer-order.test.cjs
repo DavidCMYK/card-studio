@@ -8,9 +8,9 @@ const history=require('../.build/history.js');
 function setup(){
  const s=model.initial(),t=s.template;
  const make=(kind,name,parts={})=>model.makeElement(kind,{name,x:30,y:40,w:70,h:20,...parts});
- const a=make('text','A'),b=make('text','B'),f=make('frame','Frame',{x:10,y:15,w:180,h:160,autoHeight:false,frameLayout:'vertical',frameGap:10});
- const c=make('text','C',{parentId:f.id,x:0,y:0}),d=make('text','D',{parentId:f.id,x:0,y:0});
- const n=make('frame','Nested',{parentId:f.id,frameLayout:'free',autoHeight:false});
+ const a=make('text','A'),b=make('text','B'),f=make('frame','Frame',{x:10,y:15,w:180,h:160,autoHeight:false});
+ const c=make('text','C',{parentId:f.id,x:5,y:10}),d=make('text','D',{parentId:f.id,x:15,y:60});
+ const n=make('frame','Nested',{parentId:f.id,autoHeight:false});
  const e=make('text','E',{parentId:n.id,x:5,y:7});
  t.elements=[a,f,c,d,n,e,b];model.replaceState(s);
  return {s,t,a,b,f,c,d,n,e};
@@ -25,13 +25,15 @@ test('canvas reorder follows the visible frontmost-first order and retains the a
  assert.equal(moveLayerStep(t,a.id,1),true);assert.deepEqual(ids(model.layerSiblings(t.elements)),['B','A','Frame']);
  assert.equal(t.elements.find(e=>e.id===a.id).x,30);
 });
-test('stack children reorder in physical layout order and columns follow the tree',()=>{
- const {s,t,f,c,d,n}=setup();s.cards[0].values[c.id]='C data';
- assert.deepEqual(ids(model.layerSiblings(t.elements,f.id)),['C','D','Nested']);
- assert.equal(moveLayer(t,d.id,{targetId:c.id,placement:'before'}),true);
- assert.deepEqual(ids(model.layerSiblings(t.elements,f.id)),['D','C','Nested']);
- assert.ok(elementGeometry(d).y<elementGeometry(c).y);
- assert.deepEqual(sheetTable().heads,['Card Name','B','D','C','E','A']);
+test('child depth changes do not change positions, dimensions or anchors, including fitted frames',()=>{
+ const {s,t,f,c,d,n}=setup();s.cards[0].values[c.id]='C data';f.autoHeight=true;
+ const before=new Map(t.elements.map(e=>[e.id,elementGeometry(e)]));
+ assert.deepEqual(ids(model.layerSiblings(t.elements,f.id)),['Nested','D','C']);
+ assert.equal(moveLayer(t,c.id,{targetId:d.id,placement:'before'}),true);
+ assert.deepEqual(ids(model.layerSiblings(t.elements,f.id)),['Nested','C','D']);
+ assert.deepEqual(t.elements.map(e=>elementGeometry(e)),t.elements.map(e=>before.get(e.id)));
+ assert.ok(model.paintOrder(t.elements).indexOf(c)>model.paintOrder(t.elements).indexOf(d));
+ assert.deepEqual(sheetTable().heads,['Card Name','B','E','C','D','A']);
  assert.equal(s.cards[0].values[c.id],'C data');
  assert.equal(n.parentId,f.id);
 });
@@ -39,7 +41,7 @@ test('nest, unnest, move between frames and preserve nested subtree identity',()
  const {t,a,b,f,c,d,n,e}=setup();
  assert.equal(moveLayer(t,a.id,{targetId:f.id,placement:'inside'}),true);
  assert.equal(a.parentId,f.id);
- assert.deepEqual(ids(model.layerSiblings(t.elements,f.id)),['C','D','Nested','A']);
+ assert.deepEqual(ids(model.layerSiblings(t.elements,f.id)),['Nested','D','C','A']);
  assert.equal(moveLayer(t,a.id,{targetId:e.id,placement:'after'}),true);
  assert.equal(a.parentId,n.id);assert.deepEqual(ids(model.layerSiblings(t.elements,n.id)),['E','A']);
  assert.equal(moveLayer(t,n.id,{targetId:b.id,placement:'before'}),true);

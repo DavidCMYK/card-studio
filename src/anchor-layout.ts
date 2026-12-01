@@ -1,8 +1,7 @@
 /** Shared dynamic edge anchoring for template editor, cards and PNG exports. */
 import type { CardElement, CardTemplate, CardSide } from './types';
-import { S, cardExtras, parentFrame, px } from './model';
+import { S, cardExtras, parentFrame, px, visibleOnCard, cardTextValue } from './model';
 import { layoutTextBox } from './text-layout';
-import {frameChildVisible} from './frame-layout';
 
 export type Edge = 'Left'|'Right'|'Top'|'Bottom';
 export type Rect = {x:number;y:number;w:number;h:number};
@@ -27,24 +26,17 @@ type Axis='x'|'y';
 const sizeKey=(axis:Axis)=>axis==='x'?'w':'h';
 const nearEdge=(axis:Axis):Edge=>axis==='x'?'Left':'Top';
 const farEdge=(axis:Axis):Edge=>axis==='x'?'Right':'Bottom';
-const axisOf=(edge:Edge):Axis=>edge==='Left'||edge==='Right'?'x':'y';
 const isFar=(edge:Edge)=>edge==='Right'||edge==='Bottom';
 const fitKey=(axis:Axis)=>axis==='x'?'autoWidth':'autoHeight';
 const nonnegative=(n:number|undefined)=>Number.isFinite(n)?Math.max(0,n!):0;
 const alignment=(mode:string|undefined)=>mode==='end'?1:mode==='center'?.5:0;
 const padding=(e:CardElement,axis:Axis,end=false)=>nonnegative(e['framePadding'+(end?farEdge(axis):nearEdge(axis))]);
 const fitAxis=(e:CardElement,axis:Axis)=>e.kind==='frame'&&e[fitKey(axis)]===true;
-const parentAlignment=(e:CardElement,axis:Axis)=>axis==='x'?e.frameAlignX:e.frameAlignY;
-const stackAxis=(e:CardElement,axis:Axis)=>e.frameLayout===(axis==='x'?'horizontal':'vertical');
-const crossStack=(e:CardElement,axis:Axis)=>e.frameLayout===(axis==='x'?'vertical':'horizontal');
-/** Only the direction of a stack owns child positions. Cross-axis anchors
- * override the default frame alignment; free-positioned frames keep both axes. */
-export function anchorAxisAvailable(e:CardElement,axis:Axis,ci=S.cardIndex,mode:'cards'|'template'=S.mode,template:CardTemplate=S.template):boolean{
- const parent=parentFrame(e,template);
- return !parent||!stackAxis(effective(parent,ci,mode),axis);
-}
-export function activeAnchorEdges(e:CardElement,ci=S.cardIndex,mode:'cards'|'template'=S.mode,template:CardTemplate=S.template):Edge[]{
- return anchorEdges.filter(edge=>e['anchor'+edge]&&anchorAxisAvailable(e,axisOf(edge),ci,mode,template));
+/** Visibility of a child or boundary target during fit-to-contents. */
+function frameChildVisible(raw:CardElement,ci:number,mode:'template'|'cards',template:CardTemplate,side:CardSide):boolean{
+ const e=effective(raw,ci,mode);
+ return visibleOnCard(raw,ci,mode,template,side)&&(e.kind!=='text'||e.invisibleIfEmpty===false||
+  (mode==='cards'?cardTextValue(raw,ci):String(e.text??'')).trim()!=='');
 }
 /** The hierarchy and active anchor links must not introduce recursive
  * position dependencies. Fit-to-content dimensions are checked separately
@@ -59,9 +51,9 @@ export function wouldAnchorCycle(e:CardElement,targetId:string,ci=S.cardIndex,mo
   const next=effective(raw,ci,mode),seen=new Set(path);seen.add(id);
   const dependencies=[
    raw.parentId,
-   ...(activeAnchorEdges(next,ci,mode,template).length?[anchorTargetId(next)]:[]),
-   ...(anchorAxisAvailable(next,'x',ci,mode,template)&&next.regionAlignX&&next.regionAlignX!=='none'?[next.regionLeftId,next.regionRightId]:[]),
-   ...(anchorAxisAvailable(next,'y',ci,mode,template)&&next.regionAlignY&&next.regionAlignY!=='none'?[next.regionTopId,next.regionBottomId]:[])
+   ...(hasAnchors(next)?[anchorTargetId(next)]:[]),
+   ...(next.regionAlignX&&next.regionAlignX!=='none'?[next.regionLeftId,next.regionRightId]:[]),
+   ...(next.regionAlignY&&next.regionAlignY!=='none'?[next.regionTopId,next.regionBottomId]:[])
   ];
   return dependencies.some(dep=>visit(dep||'',seen));
  };
@@ -86,7 +78,6 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
  const memo=new Map<string,number>(),visiting=new Set<string>(),cycles=new Set<string>();
  const parent=(e:CardElement)=>{const p=elements.get(e.parentId||'');return p?.kind==='frame'&&p.id!==e.id?p:undefined;};
  const children=(e:CardElement)=>all.filter(raw=>elements.get(raw.id)?.parentId===e.id&&raw.id!==e.id&&frameChildVisible(raw,ci,mode,template,side)).map(raw=>elements.get(raw.id)!);
- const allowed=(e:CardElement,a:Axis)=>!parent(e)||!stackAxis(parent(e)!,a);
  const textValue=(e:CardElement)=>{const values=mode==='cards'?S.cards[ci]?.values||{}:{};return String(Object.prototype.hasOwnProperty.call(values,e.id)?values[e.id]:e.text??'');};
  const naturalText=(e:CardElement)=>layoutTextBox(e,textValue(e));
  function scalar(e:CardElement,key:string,calc:()=>number,fallback:number):number{
@@ -99,18 +90,12 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   const v=Number.isFinite(result)?result:fallback;memo.set(k,v);return v;
  }
  const source=(e:CardElement)=>{const target=elements.get(anchorTargetId(e));return target&&target.id!==e.id?target:undefined;};
- const flags=(e:CardElement,a:Axis)=>allowed(e,a)&&source(e)?[!!e['anchor'+nearEdge(a)],!!e['anchor'+farEdge(a)]]:[false,false];
- const region=(e:CardElement,a:Axis)=>allowed(e,a)?(a==='x'?e.regionAlignX:e.regionAlignY):'none';
+ const flags=(e:CardElement,a:Axis)=>source(e)?[!!e['anchor'+nearEdge(a)],!!e['anchor'+farEdge(a)]]:[false,false];
+ const region=(e:CardElement,a:Axis)=>a==='x'?e.regionAlignX:e.regionAlignY;
+ // A frame fits the extent of its visible, independently positioned
+ // children; the order of those children cannot change the extent.
  const extent=(p:CardElement,a:Axis)=>{
-  const items=children(p),gap=nonnegative(p.frameGap);
-  if(stackAxis(p,a))return {min:0,max:items.reduce((sum,c)=>sum+size(c,a),0)+gap*Math.max(0,items.length-1)};
-  const bounds=items.map(c=>{
-   // Aligned cross-axis children contribute their natural extent, rather
-   // than depending on the still-unknown width/height of the fitted frame.
-   const anchored=flags(c,a).some(Boolean)||!!(region(c,a)&&region(c,a)!=='none');
-   const start=crossStack(p,a)&&parentAlignment(p,a)!=='preserve'&&!anchored?0:fitPosition(c,a);
-   return {start,end:start+size(c,a)};
-  });
+  const bounds=children(p).map(c=>{const start=fitPosition(c,a);return {start,end:start+size(c,a)};});
   return {min:Math.min(0,...bounds.map(b=>b.start)),max:Math.max(0,...bounds.map(b=>b.end))};
  };
  const intrinsicSize=(e:CardElement,a:Axis):number=>scalar(e,'intrinsic-'+a,()=>{
@@ -145,27 +130,6 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   if(a==='x')return natural.x;
   const w=size(e,'x');
   return e.autoHeight&&w!==natural.w?layoutTextBox({...e,w,autoWidth:false},textValue(e)).y:natural.y;
- };
- // Position before frame padding and before normalization of negative
- // free-layout offsets. In a fitted cross-axis the natural alignment origin
- // is zero; final positioning uses the resolved frame size.
- const baseLocal=(e:CardElement,p:CardElement,a:Axis,forFit:boolean):number=>{
-  if(stackAxis(p,a)){
-   const items=children(p),index=items.findIndex(c=>c.id===e.id);
-   if(index<0)return storedPosition(e,a);
-   const gap=nonnegative(p.frameGap);
-   const preceding=items.slice(0,index).reduce((sum,c)=>sum+size(c,a)+gap,0);
-   const align=alignment(parentAlignment(p,a));
-   if(forFit||!align)return preceding;
-   const total=items.reduce((sum,c)=>sum+size(c,a),0)+gap*Math.max(0,items.length-1);
-   return preceding+Math.max(0,size(p,a)-padding(p,a)-padding(p,a,true)-total)*align;
-  }
-  if(crossStack(p,a)&&parentAlignment(p,a)!=='preserve'){
-   const align=alignment(parentAlignment(p,a));
-   if(!align)return 0;
-   return Math.max(0,size(p,a)-padding(p,a)-padding(p,a,true)-size(e,a))*align;
-  }
-  return storedPosition(e,a);
  };
  const targetEdge=(e:CardElement,a:Axis,which:Edge,p?:CardElement,forFit=false):number=>{
   const delta=isFar(which)?size(e,a):0;
@@ -204,7 +168,7 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   const reg=region(e,a),[first,last]=flags(e,a);
   if(reg&&reg!=='none')return regionPosition(e,a,0,p,true);
   const explicit=(first||last)&&Number.isFinite(e['anchorOffset'+(first?nearEdge(a):farEdge(a))]);
-  return anchorPosition(e,a,explicit?0:baseLocal(e,p,a,true),p,true);
+  return anchorPosition(e,a,explicit?0:storedPosition(e,a),p,true);
  },e[a]);
  const position=(e:CardElement,a:Axis):number=>scalar(e,'pos-'+a,()=>{
   const p=parent(e);
@@ -214,8 +178,8 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   if(explicit)return anchorPosition(e,a,0);
   let base=storedPosition(e,a);
   if(p){
-   const shift=fitAxis(p,a)&&!stackAxis(p,a)&&(!crossStack(p,a)||parentAlignment(p,a)==='preserve')?extent(p,a).min:0;
-   base=position(p,a)+padding(p,a)+baseLocal(e,p,a,false)-shift;
+   const shift=fitAxis(p,a)?extent(p,a).min:0;
+   base=position(p,a)+padding(p,a)+base-shift;
   }
   return anchorPosition(e,a,base);
  },e[a]);
@@ -249,6 +213,6 @@ export function offsetsForRect(e:CardElement,rect:Rect,ci=S.cardIndex,mode:'card
  if(!sourceRaw)return {};
  const source=elementGeometry(sourceRaw,ci,mode,template,side);
  const patch:Partial<CardElement>={};
- for(const current of activeAnchorEdges(e,ci,mode,template))patch['anchorOffset'+current]=edge(rect,current)-edge(source,sourceEdge(e,current));
+ for(const current of anchorEdges.filter(edge=>e['anchor'+edge]))patch['anchorOffset'+current]=edge(rect,current)-edge(source,sourceEdge(e,current));
  return patch;
 }

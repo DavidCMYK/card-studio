@@ -208,12 +208,6 @@ case 'image-rotate-left':case 'image-rotate-right':{
  patchElement(raw.id,{imgRotation:angle});repaint();break;
 }
 case 'toggle-frame-layer':toggleFrameLayer(el?.dataset.frame||'');break;
-case 'frame-select-child':S.selected=el?.dataset.child||null;repaint();break;
-case 'frame-remove-child':if(S.mode==='template'){const child=templateEl(el?.dataset.child);if(child)reparent(child,'');repaint()}break;
-case 'frame-child-up':case 'frame-child-down':if(S.mode==='template'){
- const child=templateEl(el?.dataset.child);
- if(child?.parentId&&moveLayerStep(S.template,child.id,action==='frame-child-up'?-1:1))repaint();
-}break;
 case 'scan-fonts':void scanFonts();break;
 case 'browse-fonts':toggleFontBrowser();break;
 case 'choose-font':{
@@ -245,14 +239,14 @@ function reparent(child:import('./types').CardElement,id:string){
  if(reparentElement(S.template,child,id)&&id)expandFrameLayer(id);
 }
 function handleProp(input){const key=input.dataset.prop;if(!key)return;let v=input.type==='checkbox'?input.checked:input.value;
- if(key==='parentId'||key==='frameAddChild'){
+ if(key==='parentId'){
   if(S.mode==='template'){
-   const child=templateEl(key==='parentId'?S.selected:String(v));
-   if(child)reparent(child,key==='parentId'?String(v):S.selected||'');
+   const child=templateEl(S.selected);
+   if(child)reparent(child,String(v));
   }
   return;
  }
- if(/^(frameGap|framePadding(Left|Right|Top|Bottom)|region(Left|Right|Top|Bottom)Margin)$/.test(key)){
+ if(/^(framePadding(Left|Right|Top|Bottom)|region(Left|Right|Top|Bottom)Margin)$/.test(key)){
   const n=Number(v);if(v===''||!Number.isFinite(n)||n<0)return;
   v=px(S.template.unit==='px'?Math.round(n):n,S.template.unit,S.template.dpi);
  }
@@ -321,6 +315,11 @@ function handleProp(input){const key=input.dataset.prop;if(!key)return;let v=inp
  else if(['x','y','w','h','gutterLeft','gutterRight','gutterTop','gutterBottom','anchorOffsetLeft','anchorOffsetRight','anchorOffsetTop','anchorOffsetBottom'].includes(key)){v=px(S.template.unit==='px'?Math.round(Number(v)):Number(v),S.template.unit,S.template.dpi);if(key==='w'||key==='h')v=Math.max(S.template.unit==='px'?px(1,'px',S.template.dpi):1,v);if(key.startsWith('gutter'))v=Math.max(0,v)}
  else if(['fontSize','fontWeight','lineHeight','letterSpacing','borderWidth','radius','opacity','fillOpacity','borderOpacity','textOpacity','gradientAngle','imgScale','imgOffsetX','imgOffsetY','imgRotation','shadowOpacity'].includes(key)){v=Number(v);if(['borderWidth','radius','letterSpacing','imgOffsetX','imgOffsetY'].includes(key))v=Math.round(v);if(['opacity','fillOpacity','borderOpacity','textOpacity','shadowOpacity'].includes(key))v=clamp(v,0,100);if(key==='fontSize')v=Math.max(1,v);if(key==='imgScale')v=Math.max(.01,v);if(key==='borderWidth')v=Math.max(0,v)}
  if(S.selected){
+  // Inspector positions are local; pointer gestures and patchElement use canvas coordinates.
+  if(key==='x'||key==='y'){
+   const raw=templateEl(S.selected),parent=raw&&parentFrame(raw);
+   if(parent)v+=elementGeometry(parent)[key];
+  }
   // Changing sets invalidates the previous fixed-image choice, even when
   // both sets happen to contain identically named files.
   if(key==='autoSet'&&S.mode==='template'){
