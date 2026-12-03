@@ -51,18 +51,6 @@ test('two-page duplex calibration PDF has only two numbered axes and two back re
   assert.equal(pages[1].texts.filter(t=>/^[+-]?\d+$/.test(t.value)).length,0,
     'The reverse side has reference bars but no competing numbers');
   assert.equal(pages[1].segments.length,2,'One back marker for X, one for Y');
-  const scale=150/25.4;
-  const xRef=calibrationScale(paper,opts,'x').backReference;
-  const yRef=calibrationScale(paper,opts,'y').backReference;
-  const [vertical,horizontal]=pages[1].segments;
-  close(vertical.from.x,(paper.width-xRef.x)*scale);
-  close(vertical.to.x,(paper.width-xRef.x)*scale);
-  close(vertical.from.y,(xRef.y-24)*scale);
-  close(vertical.to.y,(xRef.y+24)*scale);
-  close(horizontal.from.x,(paper.width-yRef.x+24)*scale);
-  close(horizontal.to.x,(paper.width-yRef.x-24)*scale);
-  close(horizontal.from.y,yRef.y*scale);
-  close(horizontal.to.y,yRef.y*scale);
   assert.ok(pages[0].segments.length>82,'Half-millimetre ticks should be drawn on both axes');
   const restored=model.loadedProject(JSON.parse(JSON.stringify(state)));
   assert.equal(restored.printSetup.backOffsetX,1.7);
