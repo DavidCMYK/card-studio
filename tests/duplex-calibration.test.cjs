@@ -111,3 +111,27 @@ test('numbered calibration print action and direct offset fields are wired into 
  assert.match(source,/calibrationScale\(l,options\(\),'y'\)/);
  assert.match(source,/Enter those numbers <b>directly<\/b>/);
 });
+
+
+test('short-edge card backs rotate 180 degrees around their trim centre only',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../.build/print-studio.js'),'utf8');
+ const start=source.indexOf('const rotateBack =');
+ const end=source.indexOf('if (options().cropMarks)',start);
+ assert.ok(start>=0&&end>start,'Artwork rotation is in the sheet renderer');
+ const draw=new Function('side','options','ctx','guides','scale','x','y','w','h','art','cover','drawCard',source.slice(start,end));
+ for(const side of ['front','back'])for(const duplex of ['none','long','short'])for(const bleedMode of ['bleed','trim']){
+  const calls=[];
+  const ctx={save(){calls.push(['save'])},restore(){calls.push(['restore'])},
+   translate(x,y){calls.push(['translate',x,y])},rotate(angle){calls.push(['rotate',angle])}};
+  const cover=()=>calls.push(['cover']),drawCard=()=>calls.push(['drawCard']);
+  draw(side,()=>({duplex,bleed:1}),ctx,{settings:{bleedMode},bleed:{left:1,right:2,top:3,bottom:4}},2,20,30,60,80,{},cover,drawCard);
+  const rotate=side==='back'&&duplex==='short';
+  assert.equal(calls.filter(c=>c[0]==='rotate').length,Number(rotate));
+  if(rotate){
+   assert.deepEqual(calls.slice(0,4),[['save'],['translate',50,70],['rotate',Math.PI],['translate',-50,-70]]);
+   assert.deepEqual(calls.at(-1),['restore']);
+  }
+  assert.equal(calls.filter(c=>c[0]==='save').length,calls.filter(c=>c[0]==='restore').length);
+  assert.ok(calls.some(c=>c[0]===(bleedMode==='bleed'?'cover':'drawCard')));
+ }
+});

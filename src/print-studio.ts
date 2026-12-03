@@ -214,12 +214,17 @@ async function renderSheet(sheetIndex:number,side:'front'|'back',dpi:number,entr
   }
   const template=side==='back'&&!card.printBack&&assignedTemplate(ci,'back')?assignedTemplate(ci,'back')!:assignedTemplate(ci,'front')||S.template;
   const guides=guideRects(template);
+  // Rotate short-edge backs about their trim centre, not the sheet centre.
+  // The slot and calibration offsets stay fixed; asymmetric bleed rotates with the artwork.
+  const rotateBack=side==='back'&&options().duplex==='short';
+  if(rotateBack){ctx.save();ctx.translate(x+w/2,y+h/2);ctx.rotate(Math.PI);ctx.translate(-x-w/2,-y-h/2);}
   if(guides.settings.bleedMode==='bleed'){
    const b=guides.bleed,fullW=w+(b.left+b.right)*scale,fullH=h+(b.top+b.bottom)*scale;
    ctx.save();ctx.translate(x-b.left*scale,y-b.top*scale);
    cover(ctx,art,fullW,fullH);
    ctx.restore();
   }else drawCard(ctx,art,x,y,w,h,options().bleed*scale);
+  if(rotateBack)ctx.restore();
   if(options().cropMarks){
    const cropBleed=guides.settings.bleedMode==='bleed'?Math.max(...Object.values(guides.bleed)):options().bleed;
    cutMarks(ctx,x,y,w,h,cropBleed*scale,scale);
