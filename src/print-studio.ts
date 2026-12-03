@@ -249,10 +249,12 @@ function renderCalibrationPage(side:'front'|'back',dpi:number,l:{width:number;he
   // visible through ordinary printing paper held against a light.
   ctx.strokeStyle='#111';ctx.lineWidth=Math.max(2,.65*scale);
   ctx.beginPath();
-  ctx.moveTo(rulerX.backReference.x*scale,(rulerX.backReference.y-24)*scale);
-  ctx.lineTo(rulerX.backReference.x*scale,(rulerX.backReference.y+24)*scale);
-  ctx.moveTo((rulerY.backReference.x-24)*scale,rulerY.backReference.y*scale);
-  ctx.lineTo((rulerY.backReference.x+24)*scale,rulerY.backReference.y*scale);
+  // Reflect the calibration back horizontally; keep its heading readable.
+  const flipX=(x:number)=>(l.width-x)*scale;
+  ctx.moveTo(flipX(rulerX.backReference.x),(rulerX.backReference.y-24)*scale);
+  ctx.lineTo(flipX(rulerX.backReference.x),(rulerX.backReference.y+24)*scale);
+  ctx.moveTo(flipX(rulerY.backReference.x-24),rulerY.backReference.y*scale);
+  ctx.lineTo(flipX(rulerY.backReference.x+24),rulerY.backReference.y*scale);
   ctx.stroke();
   return canvas;
  }
