@@ -208,7 +208,7 @@ In Cards mode, select **Front and back** in the existing Side dropdown to view b
 Open **File → Manage inline symbols** (also available from the text inspector).
 Upload a transparent PNG or SVG and assign a unique case-sensitive shortcode.
 Artwork is treated as an alpha mask; original image colours are ignored.
-Use [C] for the current text colour and capital-height size, [C;0,0,255] for
+Use [C] for the current text colour and nominal font size, [C;0,0,255] for
 an RGB override, [C;#0000FF] for a hex override, [C;24pt] for an exact 24-point
 visible symbol height, or [C;150%;200,200,0] for a relative size and colour.
 Separate parameters with semicolons; commas are only for RGB values.

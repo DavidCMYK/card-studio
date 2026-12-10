@@ -22,14 +22,14 @@ test('shortcode syntax, inherited and combined overrides, invalid calls remain l
 });
 test('atomic wrapping, relative sizing, exact point sizing, baseline and aspect ratio',()=>{
  const layout=inlineTextLayout('a [C] b\n[C;24pt;0,0,255]',[C],16,19,0,ctx,measure);
- assert.equal(layout.natural[0].runs[1].height,10);
- assert.equal(layout.natural[0].runs[1].width,5);
+ assert.equal(layout.natural[0].runs[1].height,16);
+ assert.equal(layout.natural[0].runs[1].width,8);
  assert.equal(layout.natural[1].runs[0].height,32);
  assert.equal(layout.natural[1].height,35);
  assert.equal(layout.wrap(9).flatMap(l=>l.runs).filter(t=>t.kind==='symbol').length,2);
  const rel=symbolTokens('[C;150%]',[{...C,scale:1.2,offset:.25}])[0];
- const size=symbolSize(rel,10,16);
- assert.equal(size.height,18);assert.equal(size.offset,4);assert.equal(size.width,9);
+ const size=symbolSize(rel,16);
+ assert.ok(Math.abs(size.height-28.8)<1e-9);assert.equal(size.offset,4);assert.ok(Math.abs(size.width-14.4)<1e-9);
  assert.equal(inlineTextLayout('Plain [unknown]',[C],16,19,0,ctx,measure),null);
 });
 test('auto-sized text geometry uses the symbol, not the shortcode characters',()=>{

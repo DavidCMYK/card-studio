@@ -7,7 +7,6 @@ export function inlineTextLayout(value,library,fontPx,linePx,spacing,ctx,measure
  if(ctx)ctx.textBaseline='alphabetic';
  const metrics=ctx?.measureText?.('H');
  const positive=(n,fallback)=>Number.isFinite(n)&&n>0?n:fallback;
- const cap=positive(metrics?.actualBoundingBoxAscent,fontPx*.72);
  const fontAscent=positive(metrics?.fontBoundingBoxAscent,fontPx*.8);
  const fontDescent=positive(metrics?.fontBoundingBoxDescent,fontPx*.2);
  const nativeSpacing=!!ctx&&'letterSpacing' in ctx;
@@ -24,7 +23,7 @@ export function inlineTextLayout(value,library,fontPx,linePx,spacing,ctx,measure
    if(token.kind==='text'){
     const w=Math.max(0,measure(token.text)+extra);width+=w;return {kind:'text',text:token.text,width:w};
    }
-   const size=symbolSize(token,cap,fontPx),advance=Math.max(0,size.width+(nativeSpacing?spacing:extra));
+   const size=symbolSize(token,fontPx),advance=Math.max(0,size.width+(nativeSpacing?spacing:extra));
    ascent=Math.max(ascent,size.height+size.offset);descent=Math.max(descent,-size.offset);width+=advance;
    return {kind:'symbol',token,...size,advance};
   });

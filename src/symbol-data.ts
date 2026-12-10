@@ -81,9 +81,9 @@ export function mergeSymbols(existing,incoming,choose){
  }
  return {symbols,remap};
 }
-export function symbolSize(token,capHeight,fontPx){
+export function symbolSize(token,fontPx){
  const call=token.call,s=token.symbol;
- const height=call.unit==='pt'?call.size*96/72:capHeight*s.scale*(call.unit==='%'?call.size/100:1);
+ const height=call.unit==='pt'?call.size*96/72:fontPx*s.scale*(call.unit==='%'?call.size/100:1);
  return {height,width:height*s.width/s.height,offset:s.offset*fontPx};
 }
 export function chooseSymbolConflict(old,next,reserved){
