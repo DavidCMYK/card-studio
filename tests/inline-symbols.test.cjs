@@ -11,21 +11,23 @@ const measure=s=>s.length*8;
 test('shortcode syntax, inherited and combined overrides, invalid calls remain literal',()=>{
  assert.equal(parseSymbolCall('[C]').code,'C');
  assert.equal(parseSymbolCall('[C;0, 0, 255]').color,'#0000ff');
- assert.equal(parseSymbolCall('[C,24pt]').size,24);
- assert.equal(parseSymbolCall('[C,24pt;200,200,0]').color,'#c8c800');
- assert.equal(parseSymbolCall('[C,150%;#0000FF]').unit,'%');
- for(const bad of ['[C;256,0,0]','[C,0pt]','[C;red]','[C,24]','[C,1em]'])assert.equal(parseSymbolCall(bad),null);
+ assert.equal(parseSymbolCall('[C;24pt]').size,24);
+ assert.equal(parseSymbolCall('[C;24pt;200,200,0]').color,'#c8c800');
+ assert.equal(parseSymbolCall('[C;150%;#0000FF]').unit,'%');
+ assert.equal(parseSymbolCall('[C;0,0,255;24pt]').size,24);
+ assert.equal(parseSymbolCall('[C; #123; 150%]').color,'#123');
+ for(const bad of ['[C;256,0,0]','[C;0pt]','[C;red]','[C;24]','[C;1em]','[C,24pt]','[C,24pt;0,0,255]','[C;24pt;12pt]','[C;#123;0,0,255]','[C;]','[C;24pt;]'])assert.equal(parseSymbolCall(bad),null);
  assert.deepEqual(symbolTokens('A [missing] [C;999,0,0] [C]',[C]).map(t=>t.kind),['text','symbol']);
  assert.equal(symbolTokens('A [missing] [C;999,0,0] [C]',[C])[0].text,'A [missing] [C;999,0,0] ');
 });
 test('atomic wrapping, relative sizing, exact point sizing, baseline and aspect ratio',()=>{
- const layout=inlineTextLayout('a [C] b\n[C,24pt;0,0,255]',[C],16,19,0,ctx,measure);
+ const layout=inlineTextLayout('a [C] b\n[C;24pt;0,0,255]',[C],16,19,0,ctx,measure);
  assert.equal(layout.natural[0].runs[1].height,10);
  assert.equal(layout.natural[0].runs[1].width,5);
  assert.equal(layout.natural[1].runs[0].height,32);
  assert.equal(layout.natural[1].height,35);
  assert.equal(layout.wrap(9).flatMap(l=>l.runs).filter(t=>t.kind==='symbol').length,2);
- const rel=symbolTokens('[C,150%]',[{...C,scale:1.2,offset:.25}])[0];
+ const rel=symbolTokens('[C;150%]',[{...C,scale:1.2,offset:.25}])[0];
  const size=symbolSize(rel,10,16);
  assert.equal(size.height,18);assert.equal(size.offset,4);assert.equal(size.width,9);
  assert.equal(inlineTextLayout('Plain [unknown]',[C],16,19,0,ctx,measure),null);
@@ -33,7 +35,7 @@ test('atomic wrapping, relative sizing, exact point sizing, baseline and aspect 
 test('auto-sized text geometry uses the symbol, not the shortcode characters',()=>{
  const state=model.initial();state.symbols=[C];model.replaceState(state);
  const e=model.makeElement('text',{fontSize:12,autoWidth:true,autoHeight:true,lineHeight:1.2});
- const layout=layoutTextBox(e,'[C,24pt]');
+ const layout=layoutTextBox(e,'[C;24pt]');
  assert.equal(layout.w,18);assert.ok(layout.h>=32);
  assert.equal(layout.inlineLines.length,1);
  const plain=layoutTextBox(e,'[unknown]');
@@ -46,7 +48,7 @@ test('portable library merge does not mutate input, supports skip/overwrite/rena
  assert.equal(mergeSymbols([C],[changed],()=>({action:'overwrite'})).symbols[0].data,changed.data);
  const result=mergeSymbols([C],[changed],()=>({action:'rename',code:'C_2'}));
  assert.equal(result.symbols.length,2);assert.equal(result.remap.get('C'),'C_2');
- assert.equal(rewriteSymbolCodes('[C,24pt;0,0,255]',result.remap),'[C_2,24pt;0,0,255]');
+ assert.equal(rewriteSymbolCodes('[C;24pt;0,0,255]',result.remap),'[C_2;24pt;0,0,255]');
  assert.equal(C.data,'data:image/png;base64,AAAA');
  assert.deepEqual(templateSymbols({elements:[{kind:'text',text:'[C]'}]},[C,{...C,code:'Z'}]),[C]);
 });

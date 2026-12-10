@@ -209,9 +209,10 @@ Open **File → Manage inline symbols** (also available from the text inspector)
 Upload a transparent PNG or SVG and assign a unique case-sensitive shortcode.
 Artwork is treated as an alpha mask; original image colours are ignored.
 Use [C] for the current text colour and capital-height size, [C;0,0,255] for
-an RGB override, [C;#0000FF] for a hex override, [C,24pt] for an exact 24-point
-visible symbol height, or [C,150%;200,200,0] for a relative size and colour.
-Relative size uses the symbol's default scale. Baseline offset is a percentage
+an RGB override, [C;#0000FF] for a hex override, [C;24pt] for an exact 24-point
+visible symbol height, or [C;150%;200,200,0] for a relative size and colour.
+Separate parameters with semicolons; commas are only for RGB values.
+Size and colour overrides may appear in either order. Relative size uses the symbol's default scale. Baseline offset is a percentage
 of the font size; positive offsets raise the symbol. Larger symbols expand
 line heights. Unknown or invalid shortcodes remain ordinary text.
 The original editable text and spreadsheet data retain their shortcodes.

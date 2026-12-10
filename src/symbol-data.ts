@@ -15,17 +15,27 @@ export function normalizeSymbols(value){
  return result;
 }
 export function parseSymbolCall(raw){
- const m=/^\[\s*([A-Za-z0-9_-]{1,48})\s*(?:,\s*(\d+(?:\.\d+)?)\s*(pt|%)\s*)?(?:;\s*(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3}|\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3})\s*)?\]$/.exec(raw);
+ const m=/^\[([^\[\]\r\n]*)\]$/.exec(raw);
  if(!m)return null;
- const size=m[2]===undefined?undefined:Number(m[2]),unit=m[3];
- if(size!==undefined&&(!Number.isFinite(size)||size<=0||size>(unit==='pt'?1000:10000)))return null;
- let color=m[4];
- if(color&&!color.startsWith('#')){
-  const rgb=color.split(',').map(Number);
+ const [code,...parameters]=m[1].split(';').map(part=>part.trim());
+ if(!validSymbolCode(code)||parameters.length>2)return null;
+ let size:number|undefined,unit:string|undefined,color:string|undefined;
+ for(const part of parameters){
+  const sized=/^(\d+(?:\.\d+)?)\s*(pt|%)$/.exec(part);
+  if(sized){
+   if(size!==undefined)return null;
+   size=Number(sized[1]);unit=sized[2];
+   if(!Number.isFinite(size)||size<=0||size>(unit==='pt'?1000:10000))return null;
+   continue;
+  }
+  if(color!==undefined)return null;
+  if(/^#(?:[0-9a-f]{6}|[0-9a-f]{3})$/i.test(part)){color=part;continue;}
+  if(!/^\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}$/.test(part))return null;
+  const rgb=part.split(',').map(Number);
   if(rgb.some(x=>x<0||x>255))return null;
   color='#'+rgb.map(x=>x.toString(16).padStart(2,'0')).join('');
  }
- return {raw,code:m[1],size,unit,color};
+ return {raw,code,size,unit,color};
 }
 export function symbolTokens(value,library=[]){
  const str=String(value??''),result=[];
