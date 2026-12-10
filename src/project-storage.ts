@@ -6,6 +6,7 @@ import { repaint } from './interface';
 import {activateProjectFonts,unbundledFontFamilies} from './project-fonts';
 import {resetHistory,historyRevision,checkpoint} from './history';
 import {recordProjectSaved,recordProjectReplaced} from './recovery';
+import {normalizeSymbols,mergeSymbols,chooseSymbolConflict,templateSymbols,rewriteSymbolCodes} from './symbol-data';
 
 // File handles are deliberately kept out of saved project JSON. They are only
 // valid for the browser session and must be granted by the user via a picker.
@@ -18,7 +19,7 @@ const projectName = () => safeFile(S.projectName) + '.cardstudio.json';
 const templateName = () => safeFile(S.template.name) + '.template.json';
 const projectContents = () => ({...S, template:(S.templates||[S.template])[0],templates:S.templates||[S.template],cardSets:S.cardSets,type:'cardstudio-project',version:2});
 const templateContents = (template=S.template) => ({
- type:'cardstudio-template',version:2,template,fonts:S.fonts||[],
+ type:'cardstudio-template',version:2,template,fonts:S.fonts||[],symbols:templateSymbols(template,S.symbols||[]),
  // Include the artwork sets referenced by this template so it can be
  // imported into a different project without orphaning its image frames.
  sets:S.sets.filter(set=>template.elements.some(e=>e.kind==='image'&&(e.autoSet===set.id||e.autoSet===set.name)))
@@ -165,8 +166,13 @@ export async function openJSON(file: {text: () => Promise<string>}, onlyTemplate
    // Importing a template adds a new independent template without replacing
    // any existing template or clearing cards/data. Remap element IDs so a
    // separately loaded template cannot accidentally share field IDs.
+   const incomingSymbols=normalizeSymbols(obj.symbols);
+   if(obj.symbols!==undefined&&(!Array.isArray(obj.symbols)||incomingSymbols.length!==obj.symbols.length))throw Error('Template contains invalid symbol definitions');
+   const mergedSymbols=mergeSymbols(S.symbols||[],incomingSymbols,chooseSymbolConflict);
    normalizeProject(S);
    const added=cloneTemplate(obj.template,uniqueTemplateName(obj.template.name||'Imported template'));
+   for(const element of added.elements)if(element.kind==='text')element.text=rewriteSymbolCodes(element.text,mergedSymbols.remap);
+   S.symbols=mergedSymbols.symbols;
    // Keep imported image assets independent from existing image sets.
    const importedSets=Array.isArray(obj.sets)?obj.sets:[];
    const remap=new Map<string,string>();

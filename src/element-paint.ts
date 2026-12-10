@@ -3,6 +3,7 @@ import type { CardElement } from './types';
 import { opacityFor } from './model';
 import { imgBox } from './image-sets';
 import { layoutTextBox, TextLayout } from './text-layout';
+import {paintInlineSymbol} from './symbol-paint';
 
 export function shapePath(ctx:CanvasRenderingContext2D,e:CardElement){
  ctx.beginPath();
@@ -29,6 +30,22 @@ function drawText(ctx:CanvasRenderingContext2D,e:CardElement,value:string,layout
  if('letterSpacing' in ctx)ctx.letterSpacing=(e.letterSpacing||0)+'px';
  const {lines,linePx,fontPx}=layout;
  let y=e.y+layout.top+(e.valign==='bottom'?layout.innerH-layout.textHeight:e.valign==='middle'?(layout.innerH-layout.textHeight)/2:0);
+ if(layout.inlineLines){
+  ctx.textBaseline='alphabetic';ctx.textAlign='left';
+  for(const line of layout.inlineLines){
+   const start=e.x+layout.left+(e.align==='center'?(layout.innerW-line.width)/2:e.align==='right'?layout.innerW-line.width:0);
+   const baseline=y+line.baseline;let x=start;
+   if(y+line.height>e.y+layout.top&&y<e.y+e.h-layout.bottom){
+    for(const run of line.runs){
+     if(run.kind==='text'){ctx.fillText(run.text,x,baseline);x+=run.width;}
+     else{paintInlineSymbol(ctx,run,x,baseline,e.color);x+=run.advance;}
+    }
+    if(e.underline){ctx.beginPath();ctx.moveTo(start,baseline+fontPx*.09);ctx.lineTo(start+line.width,baseline+fontPx*.09);ctx.lineWidth=Math.max(.6,fontPx/18);ctx.strokeStyle=e.color;ctx.stroke();}
+   }
+   y+=line.height;
+  }
+  ctx.restore();return;
+ }
  let x=e.x+layout.left;
  ctx.textAlign=e.align==='center'?'center':e.align==='right'?'right':'left';
  if(e.align==='center')x+=layout.innerW/2;else if(e.align==='right')x+=layout.innerW;

@@ -15,6 +15,7 @@ import {openArtworkMatcher} from './artwork-auto-match-ui';
 import { exportXLSX, readSheet } from './spreadsheet';
 import { saveProject, saveProjectAs, saveTemplate, saveTemplateAs, saveAllTemplates, openFromDisk, openJSON, resetFileHandles } from './project-storage';
 import { importImages, setTargetImageSet } from './assets';
+import {openSymbolManager} from './symbol-manager';
 import { openImageManager, closeImageManager, renderImageManager, imageManagerAction } from './image-manager';
 import { layoutTextBox } from './text-layout';
 import { resizedRect, locksImageCornerAspect } from './resize';
@@ -116,7 +117,8 @@ function chooseSheetForImport(setId?:string){
 function mutateAction(action,el: any = null){switch(action){case 'new-project':openNewProjectDialog(project=>{replaceState(project);resetFileHandles();imageCache.clear();resetHistory();recordProjectReplaced();void activateProjectFonts();repaint()});break;
 case 'undo':if(undo()){imageCache.clear();void activateProjectFonts();repaint()}break;
  case 'redo':if(redo()){imageCache.clear();void activateProjectFonts();repaint()}break;
- case 'embed-fonts':$('#fontFiles').click();break;
+ case 'manage-symbols':openSymbolManager();break;
+  case 'embed-fonts':$('#fontFiles').click();break;
  case 'embed-used-fonts':void embedInstalledUsedFonts().then(({added,missing})=>{repaint();toast(added?`Embedded ${added} font file(s)${missing.length?' · missing '+missing.join(', '):''}`:'No installed project fonts were embedded')}).catch(err=>alert((err as Error).message));break;
  case 'new-template':createTemplate();repaint();break;
  case 'duplicate-template':{

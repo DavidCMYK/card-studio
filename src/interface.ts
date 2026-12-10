@@ -413,7 +413,7 @@ export function renderInspector(){
  if(raw.kind==='text'){
   if(S.mode==='template')panes.content+=`<div class="field"><label for="defaultCardText">Default text</label><textarea id="defaultCardText" ${editorScope()} data-prop="text">${escapeHTML(e.text)}</textarea></div>`;
   else panes.content+=`<div class="field"><label for="selectedCardText">Card text</label><textarea id="selectedCardText" ${editorScope()} data-cardvalue="${raw.id}">${escapeHTML(actualValue(raw))}</textarea></div>`;
-  panes.content+=`<div class="section-title">Typography</div>`+
+  panes.content+=`<div class="inspector-action"><button class="secondary" data-action="manage-symbols">Manage inline symbols…</button></div><div class="section-title">Typography</div>`+
    `<div class="field"><label for="inspectorFont">Font family</label><input id="inspectorFont" ${editorScope()} data-prop="font" list="fontOptions" value="${escapeHTML(e.font)}"><datalist id="fontOptions">${[...new Set([...knownFonts,...bundledFontFamilies()])].map(x=>`<option value="${escapeHTML(x)}"></option>`).join('')}</datalist></div>`+
    `<div class="inspector-action"><button class="secondary" data-action="scan-fonts">Find installed fonts</button><button class="secondary" data-action="browse-fonts" aria-expanded="${fontBrowserOpen}">${fontBrowserOpen?'Hide font list':'Browse fonts'}</button></div>`+
    fontBrowserHTML()+

@@ -57,7 +57,7 @@ function renderCardContents(template:CardTemplate,side:CardSide,active:boolean):
    if(e.hidden||!frameAncestorsVisible(raw,S.template,S.cardIndex,'template',false)||!linkedTextVisibleInTemplate(raw,S.template))continue;
    if(parentFrame(raw)&&S.selected!==raw.id&&e.kind==='text'&&e.invisibleIfEmpty!==false&&!String(e.text??'').trim())continue;
   }else if(!visibleOnCard(raw,ci,'cards',template,side))continue;
-  const selected=active&&S.selected===raw.id,repositioning=activeImage===raw.id,independent=activeText===raw.id,src=getImageData(raw,ci,mode);const geom=elementGeometry(raw,ci,mode,template,side);let content='',ghost='';
+  const selected=active&&S.selected===raw.id,repositioning=activeImage===raw.id,independent=activeText===raw.id,src=getImageData(raw,ci,mode);const geom=elementGeometry(raw,ci,mode,template,side);let content='',ghost='',inlineText=false;
   if(repositioning){
    const hint=document.querySelector('#imageRepositionHint');
    if(hint)hint.textContent=e.imageFit==='free'?'Drag to move · Wheel or pinch to resize':
@@ -68,6 +68,7 @@ function renderCardContents(template:CardTemplate,side:CardSide,active:boolean):
   const value=e.kind==='text'?actualValue(raw):'';
   if(e.kind==='text'){
    const layout=layoutTextBox({...e,...geom,autoWidth:false,autoHeight:false},actualValue(raw));
+   inlineText=!!layout.inlineLines;
    const style=`font-family:${escapeHTML(e.font)},serif;font-size:${layout.fontPx*z}px;font-weight:${e.fontWeight};font-style:${e.italic?'italic':'normal'};text-decoration:${e.underline?'underline':'none'};color:${e.color};text-align:${e.align};line-height:${layout.linePx*z}px;letter-spacing:${e.letterSpacing*z}px;align-items:${e.valign==='top'?'flex-start':e.valign==='bottom'?'flex-end':'center'};left:${layout.left*z}px;right:${layout.right*z}px;top:${layout.top*z}px;bottom:${layout.bottom*z}px;`;
    content=`<div class="txt-inner" style="${style}"><div class="txt-content">${layout.lines.map(line=>`<span class="txt-line">${line?escapeHTML(line):'&nbsp;'}</span>`).join('')}</div></div>`;
   }else if(e.kind==='image'){
@@ -85,7 +86,7 @@ function renderCardContents(template:CardTemplate,side:CardSide,active:boolean):
   const fill=`<div class="element-fill" style="background:${gradientCSS(e)};opacity:${opacityFor(e,'fillOpacity')}"></div>`;
   const borderLayer=e.borderWidth>0?`<div class="element-border" style="border:${border};opacity:${opacityFor(e,'borderOpacity')}"></div>`:'';
   if(e.kind==='text'){
-   const raster=hasShadow(e)?previewTextContent({...e,...geom},actualValue(raw),z):null;
+   const raster=inlineText||hasShadow(e)?previewTextContent({...e,...geom},actualValue(raw),inlineText?z*Math.max(1,typeof window!=='undefined'?window.devicePixelRatio||1:1):z):null;
    if(raster)content=`<div class="text-layer"><img alt="" draggable="false" src="${raster}" style="width:100%;height:100%;display:block;pointer-events:none"></div>`;
    else content=`<div class="text-layer" style="opacity:${opacityFor(e,'textOpacity')}">${content}</div>`;
   }

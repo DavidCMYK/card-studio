@@ -202,3 +202,22 @@ Existing projects retain their saved coordinates, anchors and layer membership; 
 Each enabled edge anchor has an **Ignore offset if target is invisible** checkbox. When selected, the saved signed offset is treated as zero on cards where the target is invisible (including conditional visibility and hidden frames). The offset is restored automatically when the target is visible again. Unchecked anchors retain their normal offsets. This does not disable the anchor or change the target's geometry.
 
 In Cards mode, select **Front and back** in the existing Side dropdown to view both assigned card sides at the same zoom, front on the left. Click the other side to make it the editable side without leaving the paired view. Single-card exports still use the active side. The mobile side control cycles through Front, Back and Front and back. Sets with no assigned back retain the Front-only view.
+
+### Inline symbols
+
+Open **File → Manage inline symbols** (also available from the text inspector).
+Upload a transparent PNG or SVG and assign a unique case-sensitive shortcode.
+Artwork is treated as an alpha mask; original image colours are ignored.
+Use [C] for the current text colour and capital-height size, [C;0,0,255] for
+an RGB override, [C;#0000FF] for a hex override, [C,24pt] for an exact 24-point
+visible symbol height, or [C,150%;200,200,0] for a relative size and colour.
+Relative size uses the symbol's default scale. Baseline offset is a percentage
+of the font size; positive offsets raise the symbol. Larger symbols expand
+line heights. Unknown or invalid shortcodes remain ordinary text.
+The original editable text and spreadsheet data retain their shortcodes.
+
+Save library and Save symbol produce portable .symbols.json files including
+the image data. Import library merges definitions with a conflict choice.
+Projects, local recovery and history retain the symbol definitions. Exported
+templates include symbols referenced by their default text; template imports
+rewrite references if a conflicting symbol is imported under a new code.

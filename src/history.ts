@@ -42,7 +42,8 @@ function take():RecordState{
   printSetup,
   cards,
   sets:S.sets.map(set=>({id:set.id,name:set.name,images:set.images.map(im=>({name:im.name,data:intern(im.data)}))})),
-  fonts:(S.fonts||[]).map(font=>({...font,data:intern(font.data)}))
+  fonts:(S.fonts||[]).map(font=>({...font,data:intern(font.data)})),
+   symbols:(S.symbols||[]).map(symbol=>({...symbol,data:intern(symbol.data)}))
  };
  const view:View={mode:S.mode,cardIndex:S.cardIndex,selected:S.selected,selectedTemplateId:S.selectedTemplateId,side:S.side,showBothSides:S.showBothSides};
  return {doc,fingerprint:JSON.stringify(doc),view};
@@ -51,6 +52,7 @@ function restore(state:RecordState){
  const doc=structuredClone(state.doc);
  for(const set of doc.sets)for(const image of set.images)image.data=decode(image.data);
  for(const font of doc.fonts||[])font.data=decode(font.data);
+ for(const symbol of doc.symbols||[])symbol.data=decode(symbol.data);
  for(const card of doc.cards||[])if(card.printBack)card.printBack=decode(card.printBack);
  if(doc.printSetup?.sharedBack)doc.printSetup.sharedBack=decode(doc.printSetup.sharedBack);
  const preservedZoom=S.zoom;

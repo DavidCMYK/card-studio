@@ -77,7 +77,10 @@ export type CardSide='front'|'back';
 export interface StagedCard { id: string; name: string; setId?:string; backExtraElements?:CardElement[]; values: Record<string,string>; overrides: Record<string,Partial<CardElement>>; extraElements: CardElement[]; printEnabled?: boolean; printQuantity?: number; printBack?: string; }
 /** Font binary carried inside projects/templates for consistent cross-device rendering. */
 export interface EmbeddedFont { family:string; filename:string; data:string; weight?:number; style?:'normal'|'italic'; }
+/** Monochrome inline artwork; scale and baseline offset are font-relative. */
+export interface InlineSymbol {code:string;name:string;data:string;width:number;height:number;scale:number;offset:number;}
 export interface StudioProject {
+  symbols?:InlineSymbol[];
   printSetup?: PrintOptions;
   type: 'cardstudio-project'; version: number; projectName: string;
   /** Legacy template alias, resolved to the actively edited template at runtime. */

@@ -1,9 +1,11 @@
 /** Text measurement and auto-fit geometry shared by preview, inspector and PNG export. */
 import type { CardElement } from './types';
+import {S} from './model';
+import {inlineTextLayout} from './symbol-layout';
 export interface TextLayout {
  x:number;y:number;w:number;h:number;
  left:number;right:number;top:number;bottom:number;
- innerW:number;innerH:number;fontPx:number;linePx:number;lines:string[];textHeight:number;
+ innerW:number;innerH:number;fontPx:number;linePx:number;lines:string[];textHeight:number;inlineLines?:ReturnType<typeof inlineTextLayout>['natural'];
 }
 const margin=(n:number|undefined)=>Math.max(0,Number(n)||0);
 function fontCSS(e:CardElement,size:number){
@@ -52,13 +54,15 @@ export function layoutTextBox(e:CardElement,value:string):TextLayout{
  const empty=str.trim()==='';
  const autoW=e.autoWidth===true,autoH=e.autoHeight===true;
  const naturalLines=empty?[]:str.split('\n');
- const maxLine=Math.max(0,...naturalLines.map(measure));
+ const inline=empty?null:inlineTextLayout(str,S.symbols||[],fontPx,linePx,spacing,ctx,measure);
+ const maxLine=Math.max(0,...(inline?inline.natural.map(l=>l.width):naturalLines.map(measure)));
  const w=autoW?(empty?0:Math.max(1,Math.ceil(maxLine+left+right+2))):Math.max(1,e.w);
  const innerW=w===0?0:Math.max(1,w-left-right);
- const lines=empty?[]:autoW?naturalLines:lineWrap(str,innerW,measure);
- const textHeight=lines.length*linePx;
+ const inlineLines=inline?(autoW?inline.natural:inline.wrap(innerW)):undefined;
+ const lines=inlineLines?inlineLines.map(l=>l.raw):empty?[]:autoW?naturalLines:lineWrap(str,innerW,measure);
+ const textHeight=inlineLines?inlineLines.reduce((sum,l)=>sum+l.height,0):lines.length*linePx;
  const h=autoH?(empty?0:Math.max(1,Math.ceil(textHeight+top+bottom))):Math.max(1,e.h);
  const x=e.x+(autoW?(e.align==='right'?e.w-w:e.align==='center'?(e.w-w)/2:0):0);
  const y=e.y+(autoH?(e.valign==='bottom'?e.h-h:e.valign==='middle'?(e.h-h)/2:0):0);
- return {x,y,w,h,left,right,top,bottom,innerW,innerH:h===0?0:Math.max(1,h-top-bottom),fontPx,linePx,lines,textHeight};
+ return {x,y,w,h,left,right,top,bottom,innerW,innerH:h===0?0:Math.max(1,h-top-bottom),fontPx,linePx,lines,textHeight,...(inlineLines?{inlineLines}:{})};
 }

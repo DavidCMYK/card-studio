@@ -1,6 +1,7 @@
 // Shared document model. Stored card overrides never mutate template elements.
 import type { CardElement, ElementKind, StudioProject, Units, CardTemplate, CardSet, CardSide, StagedCard } from './types';
 import {DEFAULT_GUIDES} from './card-guides';
+import {normalizeSymbols} from './symbol-data';
 export const uid=()=>Math.random().toString(36).slice(2,10);
 export const escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const escapeXML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -32,7 +33,7 @@ makeElement('text',{name:'Description',x:18,y:223,w:201,h:83,text:'Beyond the ol
 export function initial():StudioProject{
  const template:CardTemplate={id:uid(),name:'Standard game card',width:63,height:88,unit:'mm',dpi:300,guides:structuredClone(DEFAULT_GUIDES),background:'#ffffff',shadowOverlapMode:'add',elements:initialElements()};
  const set:CardSet={id:uid(),name:'Default set',frontTemplateId:template.id!};
- return {type:'cardstudio-project',version:2,projectName:'Untitled deck',fonts:[],template,templates:[template],cardSets:[set],selectedTemplateId:template.id,side:'front',sets:[],cards:[{id:uid(),setId:set.id,name:'Card 001',values:{},overrides:{},extraElements:[]}],mode:'template',cardIndex:0,selected:null,zoom:1.55};
+ return {type:'cardstudio-project',version:2,projectName:'Untitled deck',fonts:[],symbols:[],template,templates:[template],cardSets:[set],selectedTemplateId:template.id,side:'front',sets:[],cards:[{id:uid(),setId:set.id,name:'Card 001',values:{},overrides:{},extraElements:[]}],mode:'template',cardIndex:0,selected:null,zoom:1.55};
 }
 /** Apply defaults without accidentally replacing a legacy project's own template.
  * Previous single-template files have no templates/cardSets/selectedTemplateId;
@@ -73,6 +74,7 @@ export function migrateLayoutGroups(template:CardTemplate):void{
 /** Resolve legacy projects without mutating artwork, IDs of existing elements, or card data.
  * The template alias ALWAYS points to one of templates[] in memory. */
 export function normalizeProject(value:StudioProject):StudioProject{
+ value.symbols=normalizeSymbols(value.symbols);
  if(!Array.isArray(value.templates)||!value.templates.length)value.templates=[value.template];
  value.templates=value.templates.filter(t=>t&&Array.isArray(t.elements));
  if(!value.templates.length)value.templates=[value.template];

@@ -1,6 +1,7 @@
 /** Alpha-mask shadows. Spread is circular morphological dilation, not blur or box-shadow. */
 import type { CardElement } from './types';
-import { clamp } from './model';
+import { clamp,S } from './model';
+import {hasSymbols} from './symbol-data';
 import { paintElement, paintTextContent } from './element-paint';
 
 export interface ElementAlpha { pixels:ImageData; pad:number; ratio:number; }
@@ -214,12 +215,13 @@ export function previewShadow(e:CardElement,value:string,img:CanvasImageSource|n
  // into the cache key (or re-hash them on every drag).
  let imageId=0;
  if(img){imageId=imageIds.get(img as object)||nextImageId++;imageIds.set(img as object,imageId)}
+ const cacheable=e.kind!=='text'||!hasSymbols(value,S.symbols||[]);
  const cacheKey=JSON.stringify([local,value,ratio,imageId]);
- const previous=previewCache.get(cacheKey);if(previous)return previous;
+ const previous=cacheable?previewCache.get(cacheKey):null;if(previous)return previous;
  const result=makeShadow(local,value,img,ratio);
  if(!result||typeof result.canvas.toDataURL!=='function')return null;
  const graphic={src:result.canvas.toDataURL('image/png'),width:result.canvas.width/ratio,height:result.canvas.height/ratio,pad:result.pad,canvas:result.canvas,ratio,pixels:result.pixels};
- previewCache.set(cacheKey,graphic);
+ if(cacheable)previewCache.set(cacheKey,graphic);
  if(previewCache.size>24)previewCache.delete(previewCache.keys().next().value!);
  return graphic;
 }
@@ -231,7 +233,8 @@ export function previewTextContent(e:CardElement,value:string,ratio:number):stri
  if(!Number.isFinite(ratio)||ratio<=0)return null;
  const local={...e,x:0,y:0};
  const key=JSON.stringify([local,value,ratio]);
- const existing=textCache.get(key);if(existing)return existing;
+ const cacheable=!hasSymbols(value,S.symbols||[]);
+ const existing=cacheable?textCache.get(key):null;if(existing)return existing;
  const canvas=document.createElement('canvas');
  canvas.width=Math.max(1,Math.ceil(e.w*ratio));
  canvas.height=Math.max(1,Math.ceil(e.h*ratio));
@@ -240,7 +243,7 @@ export function previewTextContent(e:CardElement,value:string,ratio:number):stri
  ctx.scale(ratio,ratio);
  paintTextContent(ctx,local,value);
  const graphic=canvas.toDataURL('image/png');
- textCache.set(key,graphic);
+ if(cacheable)textCache.set(key,graphic);
  if(textCache.size>32)textCache.delete(textCache.keys().next().value!);
  return graphic;
 }

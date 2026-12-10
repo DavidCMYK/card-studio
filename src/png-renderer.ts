@@ -4,6 +4,7 @@ import { getImageData, loadedImage } from './image-sets';
 import { elementGeometry } from './anchor-layout';
 import {waitForProjectFonts} from './project-fonts';
 import { paintElement } from './element-paint';
+import {waitForTextSymbols} from './symbol-paint';
 import { makeShadow, makeElementAlpha, depthMergedShadowPasses } from './shadow';
 
 /** Paint each shadow immediately before its source. Stacking is normal source-over (additive). */
@@ -21,6 +22,7 @@ export async function canvasCard(ci:number,mode:'template'|'cards'='cards',side:
   if(!visibleOnCard(raw,ci,mode,template,side))continue;
   const effective=mode==='cards'?{...raw,...(S.cards[ci]?.overrides?.[raw.id]||{})}:raw;
   const value=raw.kind==='text'?(mode==='cards'&&Object.prototype.hasOwnProperty.call(S.cards[ci]?.values||{},raw.id)?S.cards[ci].values[raw.id]:raw.text):'';
+  if(raw.kind==='text'&&S.symbols?.length)await waitForTextSymbols(value);
   const e={...effective,...elementGeometry(raw,ci,mode,template,side)};
   const src=raw.kind==='image'?getImageData(raw,ci,mode):null;
   const img=src?await loadedImage(src):null;

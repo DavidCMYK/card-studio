@@ -165,3 +165,18 @@
 .stage-wrap.both-sides>.stage{flex:none}
 .secondary-stage[hidden]{display:none}
 .secondary-stage,.secondary-stage .element:not(.locked),.secondary-stage .element.locked{cursor:pointer}
+
+
+/* Portable inline symbol manager: same dialog shell as image sets. */
+.symbol-manager{width:min(900px,96vw)}
+.symbol-tools{flex-wrap:wrap}
+.symbol-help{padding:10px 16px;font-size:12px;line-height:1.55;border-bottom:1px solid #d5deea}
+.symbol-help code{white-space:nowrap}
+.symbol-row{display:flex;align-items:center;gap:12px;padding:12px;border-bottom:1px solid #d5deea}
+.symbol-art{display:grid;place-items:center;flex:0 0 64px;height:64px;background:#fff;border:1px solid #c8d3df;border-radius:4px}
+.symbol-art>div{width:48px;height:48px;background:#111;mask-size:contain;mask-repeat:no-repeat;mask-position:center;-webkit-mask-size:contain;-webkit-mask-repeat:no-repeat;-webkit-mask-position:center}
+.symbol-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:1;min-width:0}
+.symbol-fields label{font-size:11px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.symbol-fields input{width:100%;min-width:0;box-sizing:border-box}
+.symbol-actions{display:flex;flex-direction:column;gap:4px;flex-shrink:0}
+@media(max-width:600px){.symbol-row{flex-wrap:wrap}.symbol-art{flex-basis:48px;height:48px}.symbol-art>div{width:36px;height:36px}.symbol-fields{flex:1;min-width:190px}.symbol-actions{flex-direction:row;flex-wrap:wrap;width:100%}.symbol-help{font-size:11px}}
