@@ -143,6 +143,13 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   return e[sizeKey(a)];
  },e[sizeKey(a)]);
  const size=(e:CardElement,a:Axis):number=>scalar(e,'size-'+a,()=>{
+  // Stretch owns the dimension as well as the position on this axis.
+  // Within a parent, measure in local coordinates so sibling boundaries
+  // do not depend on the parent's fitted origin unnecessarily.
+  if(region(e,a)==='stretch'){
+   const p=parent(e);
+   return Math.max(0,regionBoundary(e,a,true,p,!!p)-regionBoundary(e,a,false,p,!!p));
+  }
   const [first,last]=flags(e,a),target=source(e);
   if(first&&last&&target){
    const f=nearEdge(a),l=farEdge(a);
@@ -178,20 +185,22 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   if(!Number.isFinite(saved))return base;
   return targetEdge(target,a,sourceEdge(e,chosen),p,forFit)+saved!-(first?0:size(e,a));
  };
+ const regionBoundary=(e:CardElement,a:Axis,end:boolean,p?:CardElement,forFit=false):number=>{
+  const sideEdge=end?farEdge(a):nearEdge(a),which=end?nearEdge(a):farEdge(a);
+  const t=elements.get(e['region'+sideEdge+'Id']||''),raw=t&&original.get(t.id);
+  let edge:number;
+  if(t&&t.id!==e.id&&raw&&frameChildVisible(raw,ci,mode,template,side))
+   edge=targetEdge(t,a,which,p,forFit);
+  else if(p)edge=forFit?(end?size(p,a):0)-padding(p,a):position(p,a)+(end?size(p,a):0);
+  else edge=end?px(a==='x'?template.width:template.height,template.unit,template.dpi):0;
+  return edge+(end?-1:1)*nonnegative(e['region'+sideEdge+'Margin']);
+ };
  const regionPosition=(e:CardElement,a:Axis,base:number,p?:CardElement,forFit=false):number=>{
   const align=region(e,a);
   if(!align||align==='none')return base;
-  const startEdge=nearEdge(a),endEdge=farEdge(a);
-  const boundary=(id:string|undefined,which:Edge,end:boolean)=>{
-   const t=elements.get(id||''),raw=t&&original.get(t.id);
-   if(t&&t.id!==e.id&&raw&&frameChildVisible(raw,ci,mode,template,side))
-    return targetEdge(t,a,which,p,forFit);
-   if(p)return forFit?(end?size(p,a):0)-padding(p,a):position(p,a)+(end?size(p,a):0);
-   return end?px(a==='x'?template.width:template.height,template.unit,template.dpi):0;
-  };
-  const start=boundary(e['region'+startEdge+'Id'],endEdge,false)+nonnegative(e['region'+startEdge+'Margin']);
-  if(align==='start')return start;
-  const end=boundary(e['region'+endEdge+'Id'],startEdge,true)-nonnegative(e['region'+endEdge+'Margin']);
+  const start=regionBoundary(e,a,false,p,forFit);
+  if(align==='start'||align==='stretch')return start;
+  const end=regionBoundary(e,a,true,p,forFit);
   return start+Math.max(0,end-start-size(e,a))*alignment(align);
  };
  const fitPosition=(e:CardElement,a:Axis):number=>scalar(e,'fitpos-'+a,()=>{

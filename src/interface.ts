@@ -398,7 +398,7 @@ export function renderInspector(){
    '<div class="small" style="padding:0 0 8px">Choose an element to enable edge anchors.</div>'));
  {
   const options=[['',parent?'Parent frame edge':'Canvas edge'],...possibleTargets.map(item=>[item.id,item.name])];
-  const alignments=[['none','Off'],['start','Start'],['center','Centre'],['end','End']];
+  const alignments=[['none','Off'],['start','Start'],['center','Centre'],['end','End'],['stretch','Stretch']];
   const boundary=(side,label)=>selectionField(label,'region'+side+'Id',options,e['region'+side+'Id']||'')+
    field(label+' margin ('+unit+')','region'+side+'Margin',dimensionValue(e['region'+side+'Margin']||0),'number','min="0" step="any"');
   panes.layout+=fold('region-anchors','Align within boundaries',
@@ -406,7 +406,7 @@ export function renderInspector(){
    (e.regionAlignX&&e.regionAlignX!=='none'?boundary('Left','Left boundary')+boundary('Right','Right boundary'):'')+
    selectionField('Vertical alignment','regionAlignY',alignments,e.regionAlignY||'none')+
    (e.regionAlignY&&e.regionAlignY!=='none'?boundary('Top','Upper boundary')+boundary('Bottom','Lower boundary'):'')+
-   '<div class="small">Uses the space between visible boundaries. A hidden boundary falls back to '+(parent?'the parent frame edge':'the canvas edge')+'. Alignment moves the element without resizing it.</div>');
+   '<div class="small">Uses the space between visible boundaries. A hidden boundary falls back to '+(parent?'the parent frame edge':'the canvas edge')+'. Start, Centre and End position the element; Stretch also resizes it to fill the available space on that axis.</div>');
  }
  if(S.mode==='template')panes.content+=field(raw.kind==='frame'?'Frame name':'Element name (spreadsheet column)','name',raw.name);
  else panes.content+=`<div class="warn">Changes here affect only <b>${escapeHTML(card()?.name)}</b>. Switch to Template to edit every card.</div>`;

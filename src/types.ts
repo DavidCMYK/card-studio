@@ -10,9 +10,9 @@ export interface CardElement {
   /** A child retains its ID and data; x/y are relative to its immediate parent frame. */
   parentId?:string;
   framePaddingLeft?:number;framePaddingRight?:number;framePaddingTop?:number;framePaddingBottom?:number;
-  /** Align inside a region bounded by canvas edges or visible elements. */
-  regionAlignX?:'none'|'start'|'center'|'end';
-  regionAlignY?:'none'|'start'|'center'|'end';
+  /** Align or stretch inside a region bounded by canvas edges or visible elements. */
+  regionAlignX?:'none'|'start'|'center'|'end'|'stretch';
+  regionAlignY?:'none'|'start'|'center'|'end'|'stretch';
   regionLeftId?:string;regionRightId?:string;regionTopId?:string;regionBottomId?:string;
   regionLeftMargin?:number;regionRightMargin?:number;regionTopMargin?:number;regionBottomMargin?:number;
   /** False for editor-only guides, bleed or cut lines. Missing means true for older projects. */

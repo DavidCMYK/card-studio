@@ -222,3 +222,5 @@ the image data. Import library merges definitions with a conflict choice.
 Projects, local recovery and history retain the symbol definitions. Exported
 templates include symbols referenced by their default text; template imports
 rewrite references if a conflicting symbol is imported under a new code.
+
+**Stretch alignment:** In Layout → Align within boundaries, choose Stretch on either axis to resize the element to the gap between its chosen boundaries, minus margins. The other axis is independent. A hidden boundary falls back to the canvas or parent frame edge, as with other alignment modes. Stretch takes precedence over same-axis edge anchors and automatic sizing; an auto-sized parent cannot depend on a child stretched to its own far edge. For artwork, choose Content → Fit inside frame → Fit whole image to preserve aspect ratio and show the whole image within the stretched frame.
