@@ -24,6 +24,7 @@ export function cloneTemplate(source:CardTemplate,name:string):CardTemplate{
  for(const el of copy.elements){const newId=uid();mapping.set(el.id,newId);el.id=newId;}
  for(const el of copy.elements){
   if(el.linkedTextId)el.linkedTextId=mapping.get(el.linkedTextId)||'';
+  if(el.textFlowNextId)el.textFlowNextId=mapping.get(el.textFlowNextId)||'';
   if(el.anchorTargetId)el.anchorTargetId=mapping.get(el.anchorTargetId)||'';
   if(el.parentId)el.parentId=mapping.get(el.parentId)||'';
   for(const key of ['regionLeftId','regionRightId','regionTopId','regionBottomId'] as const)if(el[key])el[key]=mapping.get(el[key])||'';
@@ -69,6 +70,7 @@ export function removeTemplateElement(id:string,operation:'delete'|'cut'='delete
  const origin=parent?elementGeometry(parent,0,'template',template):{x:0,y:0};
  for(const {e,r} of children){e.parentId=parent?.id||'';e.x=r.x-origin.x-(parent?.framePaddingLeft||0);e.y=r.y-origin.y-(parent?.framePaddingTop||0);}
  template.elements.splice(index,1);
+ for(const e of template.elements)if(e.textFlowNextId===id)e.textFlowNextId=removed.textFlowNextId===e.id?'':removed.textFlowNextId||'';
  for(const e of template.elements)for(const key of ['regionLeftId','regionRightId','regionTopId','regionBottomId'] as const)if(e[key]===id)e[key]='';
  return true;
 }

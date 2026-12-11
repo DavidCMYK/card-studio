@@ -3,6 +3,7 @@
  * changing the card selection, template or project. */
 import {S,cardSetFor,templateById,isDataExported,textKinds} from './model';
 import type {CardSet,CardTemplate} from './types';
+import {textFlowGraph} from './text-flow';
 
 export function preferredDataSetId(explicitSetId?:string):string{
  const sets=S.cardSets||[];
@@ -33,9 +34,10 @@ export function dataTemplateSources(setId:string):DataTemplateSource[]{
   if(!source.id||sources.some(item=>item.templateId===source.id))continue;
   const template=templateById(source.id);
   if(!template)throw Error('Card set "'+set.name+'" references an unavailable template');
+  const thread=textFlowGraph(template.elements);
   sources.push({
    side:source.side,templateId:source.id,name:template.name,
-   fieldNames:template.elements.filter(e=>textKinds.includes(e.kind)&&isDataExported(e)).map(e=>e.name)
+   fieldNames:template.elements.filter(e=>textKinds.includes(e.kind)&&isDataExported(e)&&!thread.previous.has(e.id)).map(e=>e.name)
   });
  }
  return sources;

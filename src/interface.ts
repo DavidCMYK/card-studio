@@ -7,7 +7,8 @@ import { $, toast } from './dom';
 import { renderStage } from './preview';
 import { layoutTextBox } from './text-layout';
 import {parentFrame,canParent,layerSiblings} from './model';
-import { elementGeometry, offsetsForRect, anchorEdges, hasAnchors, anchorTargetId, sourceEdge, introducesLayoutCycle, proposedElementGeometry } from './anchor-layout';
+import { elementGeometry, offsetsForRect, anchorEdges, hasAnchors, anchorTargetId, sourceEdge, introducesLayoutCycle, proposedElementGeometry,flowTextFor } from './anchor-layout';
+import {textFlowGraph,canLinkTextFlow,flowHeadId} from './text-flow';
 import {checkpoint,historyState} from './history';
 import {bundledFontFamilies} from './project-fonts';
 import {renderCardThumbnails} from './card-thumbnails';
@@ -305,7 +306,8 @@ export function renderInspector(){
   out+=selectionField('Card set','card.setId',(S.cardSets||[]).map(set=>[set.id,set.name]),card()?.setId||S.cardSets?.[0]?.id);
   out+=`<div class="section-title">Element values</div><div class="field"><label for="cardDataFilter">Find a field</label><input id="cardDataFilter" data-card-filter="search" type="search" placeholder="Filter element values…" value="${escapeHTML(cardDataSearch)}" autocomplete="off"></div>`;
   out+=`<div class="small" style="padding:0 0 12px">Only this card changes. Select a layer to edit its layout or appearance.</div>`;
-  const entries=S.template.elements.filter(e=>textKinds.includes(e.kind));
+  const thread=textFlowGraph(S.template.elements);
+  const entries=S.template.elements.filter(e=>textKinds.includes(e.kind)&&!thread.previous.has(e.id));
   for(const e of entries){
    let body='';
    if(e.kind==='text')body=`<div class="field"><label for="cardValue-${escapeHTML(e.id)}">${escapeHTML(e.name)}</label><textarea id="cardValue-${escapeHTML(e.id)}" ${editorScope()} data-cardvalue="${e.id}" style="min-height:62px">${escapeHTML(actualValue(e))}</textarea></div>`;
@@ -346,6 +348,7 @@ export function renderInspector(){
  const raw=templateEl(S.selected);
  if(!raw){S.selected=null;return renderInspector()}
  const e=effective(raw),geometry=elementGeometry(raw),local=localElementGeometry(raw);
+ const thread=textFlowGraph(S.template.elements),flowNext=thread.next.get(raw.id),flowPrevious=thread.previous.get(raw.id),flowHead=S.template.elements.find(t=>t.id===flowHeadId(thread,raw.id));
  $('#rightTitle').textContent='Element properties';
  const panes:Record<InspectorTab,string>={layout:'',content:'',style:'',rules:''};
  const f=unitFactor(S.template.unit,S.template.dpi),unit=S.template.unit;
@@ -368,7 +371,7 @@ export function renderInspector(){
   panes.layout+=`<div class="inspector-action"><button class="secondary" data-action="${isolated?'finish-text-isolation':'isolate-text'}" ${e.locked?'disabled title="Unlock the text box to move it"':''}>${isolated?'Done independent editing':'Move/resize text independently'}</button></div><div class="small" style="padding:0 0 12px">Double-click (double-tap on mobile) to edit this text box without moving or resizing objects anchored to it. Their links stay intact.</div>`;
   panes.layout+=fold('text-autosize','Automatic text box sizing',
    checkbox('Auto width (expand horizontally)','autoWidth',e.autoWidth===true)+
-   checkbox('Auto height (expand vertically)','autoHeight',e.autoHeight===true)+
+   (flowNext?'<div class="small">Auto height is suspended while overflow flows to the next text box.</div>':checkbox('Auto height (expand vertically)','autoHeight',e.autoHeight===true))+
    `<div class="small" style="padding:0 0 12px">The box grows from its text alignment. Width and Height above are the anchor dimensions.</div>`);
   panes.layout+=fold('text-gutters',`Text gutters (${unit})`,
    `<div class="fields-two">`+
@@ -411,9 +414,18 @@ export function renderInspector(){
  if(S.mode==='template')panes.content+=field(raw.kind==='frame'?'Frame name':'Element name (spreadsheet column)','name',raw.name);
  else panes.content+=`<div class="warn">Changes here affect only <b>${escapeHTML(card()?.name)}</b>. Switch to Template to edit every card.</div>`;
  if(raw.kind==='text'){
-  if(S.mode==='template')panes.content+=`<div class="field"><label for="defaultCardText">Default text</label><textarea id="defaultCardText" ${editorScope()} data-prop="text">${escapeHTML(e.text)}</textarea></div>`;
-  else panes.content+=`<div class="field"><label for="selectedCardText">Card text</label><textarea id="selectedCardText" ${editorScope()} data-cardvalue="${raw.id}">${escapeHTML(actualValue(raw))}</textarea></div>`;
-  panes.content+=`<div class="inspector-action"><button class="secondary" data-action="manage-symbols">Manage inline symbols…</button></div><div class="section-title">Typography</div>`+
+  if(flowPrevious){
+    panes.content+=`<div class="small">Text flows from <b>${escapeHTML(flowHead?.name||'the first box')}</b>. Edit the full text in that box. This box's original text is retained but not displayed while linked.</div><div class="field"><label>Text in this box</label><textarea readonly>${escapeHTML(flowTextFor(raw).text)}</textarea></div>`;
+   }else if(S.mode==='template')panes.content+=`<div class="field"><label for="defaultCardText">Default text</label><textarea id="defaultCardText" ${editorScope()} data-prop="text">${escapeHTML(e.text)}</textarea></div>`;
+   else panes.content+=`<div class="field"><label for="selectedCardText">Card text</label><textarea id="selectedCardText" ${editorScope()} data-cardvalue="${raw.id}">${escapeHTML(actualValue(raw))}</textarea></div>`;
+   if(S.mode==='template'){
+    const targets=S.template.elements.filter(t=>t.kind==='text'&&canLinkTextFlow(S.template.elements,raw.id,t.id));
+    panes.content+=fold('text-flow','Linked text boxes',
+     selectionField('Flow overflow to','textFlowNextId',[['','None'],...targets.map(t=>[t.id,t.name])],flowNext||'')+
+     '<div class="small">The next box receives text that does not fit here. Link additional boxes to form a chain. The first box owns the full text.</div>',true);
+   }else if(flowNext)panes.content+=`<div class="small">Overflow continues in <b>${escapeHTML(S.template.elements.find(t=>t.id===flowNext)?.name||'the next box')}</b>.</div>`;
+   if((flowNext||flowPrevious)&&!flowNext&&flowTextFor(raw).overflow.trim())panes.content+='<div class="warn">Text remains after the final linked box. Increase its size or link another box.</div>';
+   panes.content+=`<div class="inspector-action"><button class="secondary" data-action="manage-symbols">Manage inline symbols…</button></div><div class="section-title">Typography</div>`+
    `<div class="field"><label for="inspectorFont">Font family</label><input id="inspectorFont" ${editorScope()} data-prop="font" list="fontOptions" value="${escapeHTML(e.font)}"><datalist id="fontOptions">${[...new Set([...knownFonts,...bundledFontFamilies()])].map(x=>`<option value="${escapeHTML(x)}"></option>`).join('')}</datalist></div>`+
    `<div class="inspector-action"><button class="secondary" data-action="scan-fonts">Find installed fonts</button><button class="secondary" data-action="browse-fonts" aria-expanded="${fontBrowserOpen}">${fontBrowserOpen?'Hide font list':'Browse fonts'}</button></div>`+
    fontBrowserHTML()+
@@ -503,7 +515,7 @@ export function renderInspector(){
   panes.rules+=`<div class="section-title">Export</div>`+
    checkbox('Include in exported images','includeInExport',isExported(e))+
    `<div class="small" style="padding:0 0 12px">When off, the element appears only in the Template editor.</div>`+
-   checkbox('Include in data export','includeInDataExport',isDataExported(raw))+
+   (flowPrevious?'<div class="small">This continuation uses the first box\'s spreadsheet field.</div>':checkbox('Include in data export','includeInDataExport',isDataExported(raw)))+
    `<div class="small" style="padding:0 0 12px">Text and image elements are included as XLSX columns unless excluded here.</div>`;
  }else panes.rules+=`<div class="inspector-action"><button class="secondary" data-action="reset-element">${isExtra(raw.id)?'Remove card-only element':'Reset this element to template'}</button></div>`;
  const header=inspectorHeader(raw.name,`${raw.kind.toUpperCase()} ${S.mode==='cards'?'· This card only':'· All cards'}`,true);
@@ -520,6 +532,9 @@ export function patchElement(id,patch){
  const raw=templateEl(id);if(!raw)return;
  const before=effective(raw),visual=elementGeometry(raw);
  const p={...patch},parent=parentFrame(raw),desired={...visual};
+ if(Object.prototype.hasOwnProperty.call(p,'textFlowNextId')&&(S.mode!=='template'||!canLinkTextFlow(S.template.elements,id,String(p.textFlowNextId||'')))){
+  if(typeof document!=='undefined'&&document.querySelector('#toast'))toast('Text flow must be a single chain with no circular links.');return;
+ }
  for(const key of ['x','y','w','h'])if(Object.prototype.hasOwnProperty.call(p,key))desired[key]=p[key];
  const legacyLinkChanged=raw.kind!=='text'&&Object.prototype.hasOwnProperty.call(p,'linkedTextId')&&p.linkedTextId!==before.linkedTextId&&before.anchorTargetId===undefined;
  if(legacyLinkChanged)Object.assign(p,{anchorLeft:false,anchorRight:false,anchorTop:false,anchorBottom:false,
@@ -528,7 +543,7 @@ export function patchElement(id,patch){
  const targetChanged=Object.prototype.hasOwnProperty.call(p,'anchorTargetId')&&p.anchorTargetId!==before.anchorTargetId;
  const anchorsChanged=anchorEdges.some(side=>Object.prototype.hasOwnProperty.call(p,'anchor'+side));
  const mappingsChanged=anchorEdges.some(side=>Object.prototype.hasOwnProperty.call(p,'anchorTarget'+side));
- const dependencyChanged=Object.keys(p).some(key=>key.startsWith('region')||key.startsWith('anchor')||key==='autoWidth'||key==='autoHeight');
+ const dependencyChanged=Object.keys(p).some(key=>key.startsWith('region')||key.startsWith('anchor')||key==='autoWidth'||key==='autoHeight'||key==='textFlowNextId');
  if(targetChanged&&anchorTargetId(after)===id)return;
  for(const key of ['regionLeftId','regionRightId','regionTopId','regionBottomId'])if(p[key]===id)return;
  const geometryChanged=['x','y','w','h'].some(key=>Object.prototype.hasOwnProperty.call(p,key));

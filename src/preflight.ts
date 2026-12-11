@@ -2,7 +2,8 @@
  * geometry, image assignment and text wrapping as the card PNG renderer. */
 import {S,assignedTemplate,cardSetFor,cardExtras,visibleOnCard} from './model';
 import {guideRects,validateGuides} from './card-guides';
-import {elementGeometry} from './anchor-layout';
+import {elementGeometry,flowTextFor} from './anchor-layout';
+import {textFlowGraph,flowMember} from './text-flow';
 import {getImageRef,imgBox,loadedImage} from './image-sets';
 import {layoutTextBox} from './text-layout';
 import type {CardElement,CardSide} from './types';
@@ -89,7 +90,11 @@ export async function scanDeck(measure:ImageMeasure=defaultMeasure):Promise<Pref
     right:(guides.safe.x+guides.safe.w)*mmToDesign,
     bottom:(guides.safe.y+guides.safe.h)*mmToDesign
    };
+   const thread=textFlowGraph(template.elements);
    for(const raw of [...template.elements,...cardExtras(card,side)]){
+    const part=raw.kind==='text'?flowTextFor(raw,ci,'cards',template,side):null;
+    if(part&&flowMember(thread,raw.id)&&!thread.next.has(raw.id)&&part.overflow.trim())
+     add('error','text-overflow',ci,side,raw.name,'Text remains after the last linked text box and will not print.');
     if(!visibleOnCard(raw,ci,'cards',template,side))continue;
     const e:CardElement={...raw,...(card.overrides?.[raw.id]||{}),
      ...elementGeometry(raw,ci,'cards',template,side)};
@@ -119,8 +124,7 @@ export async function scanDeck(measure:ImageMeasure=defaultMeasure):Promise<Pref
       }
      }
     }else if(e.kind==='text'){
-     const value=Object.prototype.hasOwnProperty.call(card.values||{},raw.id)?
-      String(card.values[raw.id]??''):String(raw.text??'');
+     const value=part?.text??'';
      if(!value.trim()){
       if(e.invisibleIfEmpty===false)
        add('warning','empty-visible-text',ci,side,raw.name,

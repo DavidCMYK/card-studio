@@ -1,7 +1,8 @@
 /** Shared dynamic edge anchoring for template editor, cards and PNG exports. */
 import type { CardElement, CardTemplate, CardSide } from './types';
-import { S, cardExtras, parentFrame, px, visibleOnCard, cardTextValue } from './model';
-import { layoutTextBox } from './text-layout';
+import { S, cardExtras, parentFrame, px, visibleOnCard, cardTextValue,frameAncestorsVisible } from './model';
+import { layoutTextBox,splitTextForBox,FlowTextPart } from './text-layout';
+import {textFlowGraph,flowMember} from './text-flow';
 
 export type Edge = 'Left'|'Right'|'Top'|'Bottom';
 export type Rect = {x:number;y:number;w:number;h:number};
@@ -33,10 +34,10 @@ const alignment=(mode:string|undefined)=>mode==='end'?1:mode==='center'?.5:0;
 const padding=(e:CardElement,axis:Axis,end=false)=>nonnegative(e['framePadding'+(end?farEdge(axis):nearEdge(axis))]);
 const fitAxis=(e:CardElement,axis:Axis)=>e.kind==='frame'&&e[fitKey(axis)]===true;
 /** Visibility of a child or boundary target during fit-to-contents. */
-function frameChildVisible(raw:CardElement,ci:number,mode:'template'|'cards',template:CardTemplate,side:CardSide):boolean{
+function frameChildVisible(raw:CardElement,ci:number,mode:'template'|'cards',template:CardTemplate,side:CardSide,valueFor?:(e:CardElement)=>string):boolean{
  const e=effective(raw,ci,mode);
- return visibleOnCard(raw,ci,mode,template,side)&&(e.kind!=='text'||e.invisibleIfEmpty===false||
-  (mode==='cards'?cardTextValue(e,ci):String(e.text??'')).trim()!=='');
+ return visibleOnCard(raw,ci,mode,template,side,valueFor)&&(e.kind!=='text'||e.invisibleIfEmpty===false||
+  (valueFor?valueFor(e):mode==='cards'?cardTextValue(e,ci):String(e.text??'')).trim()!=='');
 }
 /** The hierarchy and active anchor links must not introduce recursive
  * position dependencies. Fit-to-content dimensions are checked separately
@@ -75,20 +76,40 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
  const all=scopedElements(ci,mode,template,side);
  const elements=new Map(all.map(raw=>[raw.id,proposed?.id===raw.id?proposed:effective(raw,ci,mode)]));
  const original=new Map(all.map(raw=>[raw.id,raw]));
- const memo=new Map<string,number>(),visiting=new Set<string>(),cycles=new Set<string>();
+ const graph=textFlowGraph(template.elements.map(raw=>proposed?.id===raw.id?proposed:raw));
+ const memo=new Map<string,unknown>(),visiting=new Set<string>(),cycles=new Set<string>();
  const parent=(e:CardElement)=>{const p=elements.get(e.parentId||'');return p?.kind==='frame'&&p.id!==e.id?p:undefined;};
- const children=(e:CardElement)=>all.filter(raw=>elements.get(raw.id)?.parentId===e.id&&raw.id!==e.id&&frameChildVisible(raw,ci,mode,template,side)).map(raw=>elements.get(raw.id)!);
- const textValue=(e:CardElement)=>{const values=mode==='cards'?S.cards[ci]?.values||{}:{};return String(Object.prototype.hasOwnProperty.call(values,e.id)?values[e.id]:e.text??'');};
- const naturalText=(e:CardElement)=>layoutTextBox(e,textValue(e));
- function scalar(e:CardElement,key:string,calc:()=>number,fallback:number):number{
+ const children=(e:CardElement)=>all.filter(raw=>elements.get(raw.id)?.parentId===e.id&&raw.id!==e.id&&frameChildVisible(raw,ci,mode,template,side,valueFor)).map(raw=>elements.get(raw.id)!);
+ const ownText=(e:CardElement)=>{const values=mode==='cards'?S.cards[ci]?.values||{}:{};return String(Object.prototype.hasOwnProperty.call(values,e.id)?values[e.id]:e.text??'');};
+ const textValue=(e:CardElement):string=>{
+  const previous=elements.get(graph.previous.get(e.id)||'');
+  return previous?flow(previous).overflow:ownText(e);
+ };
+ const autoHeight=(e:CardElement)=>e.autoHeight===true&&!graph.next.has(e.id);
+ const naturalText=(e:CardElement)=>layoutTextBox({...e,autoHeight:autoHeight(e)},textValue(e));
+ function resolve<T>(e:CardElement,key:string,calc:()=>T,fallback:T):T{
   const k=e.id+':'+key;
-  if(memo.has(k))return memo.get(k)!;
+  if(memo.has(k))return memo.get(k) as T;
   if(visiting.has(k)){let inCycle=false;for(const active of visiting){if(active===k)inCycle=true;if(inCycle)cycles.add(active);}return fallback;}
   visiting.add(k);
-  let result:number;
+  let result:T;
   try{result=calc();}finally{visiting.delete(k);}
-  const v=Number.isFinite(result)?result:fallback;memo.set(k,v);return v;
+  memo.set(k,result);return result;
  }
+ function scalar(e:CardElement,key:string,calc:()=>number,fallback:number):number{
+  return resolve(e,key,()=>{const result=calc();return Number.isFinite(result)?result:fallback;},fallback);
+ }
+ function flow(e:CardElement):FlowTextPart{
+  if(e.kind!=='text')return {text:'',overflow:''};
+  if(!flowMember(graph,e.id))return {text:ownText(e),overflow:''};
+  return resolve(e,'flow',()=>{
+   const value=textValue(e);
+   if(e.hidden||e.includeInExport===false||!frameAncestorsVisible(e,template,ci,mode))
+    return {text:'',overflow:value};
+   return splitTextForBox({...e,w:size(e,'x'),h:size(e,'y')},value);
+  },{text:'',overflow:ownText(e)});
+ }
+ const valueFor=(raw:CardElement)=>flow(elements.get(raw.id)||raw).text;
  const source=(e:CardElement)=>{const target=elements.get(anchorTargetId(e));return target&&target.id!==e.id?target:undefined;};
  // Visibility affects the applied offset only; never modify its saved value
  // or substitute a different target rectangle.
@@ -96,7 +117,7 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   const saved=e['anchorOffset'+sideEdge];
   const raw=original.get(target.id);
   if(Number.isFinite(saved)&&e['anchorIgnoreOffsetWhenHidden'+sideEdge]===true&&raw&&
-    !frameChildVisible(raw,ci,mode,template,side))return 0;
+    !frameChildVisible(raw,ci,mode,template,side,valueFor))return 0;
   return saved;
  };
  const flags=(e:CardElement,a:Axis)=>source(e)?[!!e['anchor'+nearEdge(a)],!!e['anchor'+farEdge(a)]]:[false,false];
@@ -112,7 +133,7 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   if(align&&align!=='none'){
    const boundary=(which:Edge)=>{
     const target=elements.get(e['region'+which+'Id']||''),raw=target&&original.get(target.id);
-    return target&&raw&&target.id!==e.id&&frameChildVisible(raw,ci,mode,template,side)?target:undefined;
+    return target&&raw&&target.id!==e.id&&frameChildVisible(raw,ci,mode,template,side,valueFor)?target:undefined;
    };
    return follows(boundary(nearEdge(a)))||(align!=='start'&&follows(boundary(farEdge(a))));
   }
@@ -135,7 +156,7 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
    const natural=naturalText(e);
    if(a==='x')return natural.w;
    const width=size(e,'x');
-   return e.autoHeight&&width!==natural.w?layoutTextBox({...e,w:width,autoWidth:false},textValue(e)).h:natural.h;
+   return autoHeight(e)&&width!==natural.w?layoutTextBox({...e,w:width,autoWidth:false},textValue(e)).h:natural.h;
   }
   if(fitAxis(e,a)){
    const r=extent(e,a);return padding(e,a)+padding(e,a,true)+r.max-r.min;
@@ -168,7 +189,7 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   const natural=naturalText(e);
   if(a==='x')return natural.x;
   const w=size(e,'x');
-  return e.autoHeight&&w!==natural.w?layoutTextBox({...e,w,autoWidth:false},textValue(e)).y:natural.y;
+  return autoHeight(e)&&w!==natural.w?layoutTextBox({...e,w,autoWidth:false},textValue(e)).y:natural.y;
  };
  const targetEdge=(e:CardElement,a:Axis,which:Edge,p?:CardElement,forFit=false):number=>{
   const delta=isFar(which)?size(e,a):0;
@@ -189,7 +210,7 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   const sideEdge=end?farEdge(a):nearEdge(a),which=end?nearEdge(a):farEdge(a);
   const t=elements.get(e['region'+sideEdge+'Id']||''),raw=t&&original.get(t.id);
   let edge:number;
-  if(t&&t.id!==e.id&&raw&&frameChildVisible(raw,ci,mode,template,side))
+  if(t&&t.id!==e.id&&raw&&frameChildVisible(raw,ci,mode,template,side,valueFor))
    edge=targetEdge(t,a,which,p,forFit);
   else if(p)edge=forFit?(end?size(p,a):0)-padding(p,a):position(p,a)+(end?size(p,a):0);
   else edge=end?px(a==='x'?template.width:template.height,template.unit,template.dpi):0;
@@ -228,17 +249,17 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   const e=elements.get(raw.id)||effective(raw,ci,mode);
   return {x:position(e,'x'),y:position(e,'y'),w:size(e,'x'),h:size(e,'y')};
  };
- return {geometry,cycles,all};
+ return {geometry,cycles,all,flow:(raw:CardElement)=>flow(elements.get(raw.id)||effective(raw,ci,mode)),graph};
 }
 /** A proposed child anchor is rejected only if it creates a real coordinate/
  * dimension dependency cycle, such as a child defining the fitted width of
  * its parent while also requiring that parent's right edge. */
 export function introducesLayoutCycle(proposed:CardElement,ci=S.cardIndex,mode:'cards'|'template'=S.mode,template:CardTemplate=S.template,side:CardSide=S.side||'front'):boolean{
  const next=resolver(ci,mode,template,side,proposed);
- for(const raw of next.all)next.geometry(raw);
+ for(const raw of next.all){next.geometry(raw);if(flowMember(next.graph,raw.id))next.flow(raw);}
  if(!next.cycles.size)return false;
  const previous=resolver(ci,mode,template,side);
- for(const raw of previous.all)previous.geometry(raw);
+ for(const raw of previous.all){previous.geometry(raw);if(flowMember(previous.graph,raw.id))previous.flow(raw);}
  return [...next.cycles].some(id=>!previous.cycles.has(id));
 }
 /** Preview a proposed edit without mutating the document. */
@@ -247,6 +268,14 @@ export function proposedElementGeometry(e:CardElement,ci=S.cardIndex,mode:'cards
 }
 export function elementGeometry(raw:CardElement,ci=S.cardIndex,mode:'cards'|'template'=S.mode,template:CardTemplate=S.template,side:CardSide=S.side||'front',ancestors:Set<string>=new Set()):Rect{
  return resolver(ci,mode,template,side).geometry(raw);
+}
+/** Shared text content after threading, using the same geometry resolver as export. */
+export function flowTextFor(raw:CardElement,ci=S.cardIndex,mode:'cards'|'template'=S.mode,template:CardTemplate=S.template,side:CardSide=S.side||'front'):FlowTextPart{
+ const e=effective(raw,ci,mode);
+ if(raw.kind!=='text')return {text:'',overflow:''};
+ if(!template.elements.some(t=>t.kind==='text'&&(t.id===raw.id&&t.textFlowNextId||t.textFlowNextId===raw.id)))
+  return {text:mode==='cards'?cardTextValue(e,ci):String(e.text??''),overflow:''};
+ return resolver(ci,mode,template,side).flow(raw);
 }
 /** Capture offsets using resolved canvas coordinates, including frame children. */
 export function offsetsForRect(e:CardElement,rect:Rect,ci=S.cardIndex,mode:'cards'|'template'=S.mode,template:CardTemplate=S.template,side:CardSide=S.side||'front'):Partial<CardElement>{

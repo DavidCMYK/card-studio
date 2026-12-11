@@ -1,6 +1,7 @@
 import { S, uid, escapeXML, textKinds, safeFile, isDataExported,cardSetFor,syncEditorTemplate,layerDisplayOrder } from './model';
 import { download, toast } from './dom';
 import { repaint } from './interface';
+import {textFlowGraph} from './text-flow';
 export const columnName=n=>{let s='';for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s};
 export const columnIndex=s=>[...s].reduce((n,c)=>n*26+c.toUpperCase().charCodeAt(0)-64,0)-1;
 type SheetTable={name:string;setId:string;heads:string[];rows:string[][]};
@@ -15,9 +16,12 @@ export function spreadsheetColumns(setId:string){
   .map(id=>S.templates?.find(t=>t.id===id)).filter(Boolean);
  if(!templates.length)throw Error('No template assigned to card set '+set.name);
  const multiple=templates.length>1;
- return templates.flatMap(template=>layerDisplayOrder(template.elements)
-  .filter(e=>textKinds.includes(e.kind)&&isDataExported(e))
-  .map(e=>({id:e.id,label:multiple?template.name+' / '+e.name:e.name,element:e})));
+ return templates.flatMap(template=>{
+  const thread=textFlowGraph(template.elements);
+  return layerDisplayOrder(template.elements)
+   .filter(e=>textKinds.includes(e.kind)&&isDataExported(e)&&!thread.previous.has(e.id))
+   .map(e=>({id:e.id,label:multiple?template.name+' / '+e.name:e.name,element:e}));
+ });
 }
 /** Returns the content for exactly one worksheet. Defaults to the first set for
  * compatibility with existing single-set projects and spreadsheet callers. */

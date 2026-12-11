@@ -1,7 +1,7 @@
 import { S, px, assignedTemplate, cardExtras, visibleOnCard, paintOrder } from './model';
 import type {CardSide} from './types';
 import { getImageData, loadedImage } from './image-sets';
-import { elementGeometry } from './anchor-layout';
+import { elementGeometry,flowTextFor } from './anchor-layout';
 import {waitForProjectFonts} from './project-fonts';
 import { paintElement } from './element-paint';
 import {waitForTextSymbols} from './symbol-paint';
@@ -21,7 +21,7 @@ export async function canvasCard(ci:number,mode:'template'|'cards'='cards',side:
  for(const raw of paintOrder([...template.elements,...(mode==='cards'?cardExtras(S.cards[ci],side):[])])){
   if(!visibleOnCard(raw,ci,mode,template,side))continue;
   const effective=mode==='cards'?{...raw,...(S.cards[ci]?.overrides?.[raw.id]||{})}:raw;
-  const value=raw.kind==='text'?(mode==='cards'&&Object.prototype.hasOwnProperty.call(S.cards[ci]?.values||{},raw.id)?S.cards[ci].values[raw.id]:raw.text):'';
+  const value=raw.kind==='text'?flowTextFor(raw,ci,mode,template,side).text:'';
   if(raw.kind==='text'&&S.symbols?.length)await waitForTextSymbols(value);
   const e={...effective,...elementGeometry(raw,ci,mode,template,side)};
   const src=raw.kind==='image'?getImageData(raw,ci,mode):null;

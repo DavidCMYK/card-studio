@@ -23,6 +23,8 @@ export interface CardElement {
   invisibleIfEmpty?: boolean;
   /** Shape/image: link visibility to the selected text element's ID. */
   linkedTextId?: string;
+  /** Overflow continues in this text element in the same template. */
+  textFlowNextId?:string;
   /** Anchor target (any element); undefined falls back to legacy linkedTextId. */
   anchorTargetId?: string;
   /** Each child edge may track the matching or opposite parallel target edge. */

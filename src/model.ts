@@ -2,6 +2,7 @@
 import type { CardElement, ElementKind, StudioProject, Units, CardTemplate, CardSet, CardSide, StagedCard } from './types';
 import {DEFAULT_GUIDES} from './card-guides';
 import {normalizeSymbols} from './symbol-data';
+import {flowTextFor} from './anchor-layout';
 export const uid=()=>Math.random().toString(36).slice(2,10);
 export const escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const escapeXML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -177,7 +178,7 @@ export function cardTextValue(e: CardElement, cardIndex: number): string {
 export function linkedTextVisibleInTemplate(raw:CardElement,template:CardTemplate=S.template):boolean{
  if((raw.kind!=='shape'&&raw.kind!=='image')||!raw.linkedTextId)return true;
  const source=template.elements.find(item=>item.id===raw.linkedTextId&&item.kind==='text');
- return !source||(!source.hidden&&(source.invisibleIfEmpty===false||String(source.text??'').trim()!==''));
+ return !source||(!source.hidden&&(source.invisibleIfEmpty===false||flowTextFor(source,S.cardIndex,'template',template).text.trim()!==''));
 }
 /** Paint order: frame background, then its child subtree. The document remains flat
  * so existing spreadsheet IDs, cards, and independent element overrides survive. */
@@ -230,7 +231,7 @@ export function frameAncestorsVisible(raw:CardElement,template:CardTemplate=S.te
 }
 /** Parent hiding and empty content are resolved separately to avoid parent/child
  * visibility recursion. An empty frame may be hidden, including nested frames. */
-export function visibleOnCard(raw:CardElement,cardIndex:number,mode:'template'|'cards'='cards',template:CardTemplate=S.template,side:CardSide=S.side||'front'):boolean{
+export function visibleOnCard(raw:CardElement,cardIndex:number,mode:'template'|'cards'='cards',template:CardTemplate=S.template,side:CardSide=S.side||'front',valueFor:(e:CardElement)=>string=e=>flowTextFor(e,cardIndex,mode,template,side).text):boolean{
  const all=[...template.elements,...(mode==='cards'?cardExtras(S.cards[cardIndex],side):[])];
  const eff=(r:CardElement)=>mode==='cards'?{...r,...(S.cards[cardIndex]?.overrides?.[r.id]||{})}:r;
  const basic=(r:CardElement,seen:Set<string>):boolean=>{
@@ -238,13 +239,13 @@ export function visibleOnCard(raw:CardElement,cardIndex:number,mode:'template'|'
   const e=eff(r),next=new Set(seen);next.add(r.id);
   if(e.hidden||!isExported(r)||!isExported(e))return false;
   if(e.kind==='text')return (mode==='template'&&!r.parentId)||e.invisibleIfEmpty===false||
-   (mode==='cards'?cardTextValue(e,cardIndex):String(e.text??'')).trim()!=='';
+   valueFor(e).trim()!=='';
   if(e.kind==='frame'&&e.invisibleIfEmpty!==false)
    return all.some(child=>child.parentId===r.id&&basic(child,next));
   if((e.kind==='shape'||e.kind==='image')&&e.linkedTextId){
    const source=all.find(item=>item.id===e.linkedTextId&&item.kind==='text');
    if(source){const t=eff(source);return frameAncestorsVisible(source,template,cardIndex,mode)&&!t.hidden&&(mode==='template'||(isExported(source)&&isExported(t)))&&(t.invisibleIfEmpty===false||
-    (mode==='cards'?cardTextValue(t,cardIndex):String(t.text??'')).trim()!=='');}
+    valueFor(t).trim()!=='');}
   }
   return true;
  };

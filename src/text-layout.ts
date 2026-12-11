@@ -66,3 +66,51 @@ export function layoutTextBox(e:CardElement,value:string):TextLayout{
  const y=e.y+(autoH?(e.valign==='bottom'?e.h-h:e.valign==='middle'?(e.h-h)/2:0):0);
  return {x,y,w,h,left,right,top,bottom,innerW,innerH:h===0?0:Math.max(1,h-top-bottom),fontPx,linePx,lines,textHeight,...(inlineLines?{inlineLines}:{})};
 }
+
+
+export interface FlowTextPart {text:string;overflow:string;}
+/** Resolve the original source boundary of complete wrapped lines, including
+ * paragraph breaks and whitespace inside atomic inline symbol shortcodes.
+ * Never join already wrapped lines with newlines: downstream boxes rewrap. */
+export function splitTextForBox(e:CardElement,value:string):FlowTextPart{
+ const source=String(value??'').replace(/\r\n?/g,'\n');
+ if(!source.trim())return {text:source,overflow:''};
+ if(e.w<=0||e.h<=0)return {text:'',overflow:source};
+ const layout=layoutTextBox({...e,autoWidth:false,autoHeight:false},source);
+ const capacity=Math.max(0,e.h-layout.top-layout.bottom);
+ if(layout.innerW<=0||e.w<=layout.left+layout.right)return {text:'',overflow:source};
+ let count=0,height=0;
+ for(let i=0;i<layout.lines.length;i++){
+  const h=layout.inlineLines?.[i]?.height??layout.linePx;
+  if(height+h>capacity+1e-7)break;
+  height+=h;count++;
+ }
+ if(!count)return {text:'',overflow:source};
+ if(count===layout.lines.length)return {text:source,overflow:''};
+ const horizontal=(c:string|undefined)=>!!c&&c!=='\n'&&/\s/.test(c);
+ const cuts:{end:number;next:number}[]=[];
+ let cursor=0;
+ for(let i=0;i<count;i++){
+  for(const char of layout.lines[i]){
+   if(horizontal(char)){while(horizontal(source[cursor]))cursor++;continue;}
+   while(horizontal(source[cursor]))cursor++;
+   // Fail closed on any unexpected mismatch rather than lose source text.
+   if(!source.startsWith(char,cursor))return {text:'',overflow:source};
+   cursor+=char.length;
+  }
+  const end=cursor;
+  while(horizontal(source[cursor]))cursor++;
+  if(source[cursor]==='\n')cursor++;
+  cuts.push({end,next:cursor});
+ }
+ // Removing later symbols can change the font metrics used for ordinary
+ // lines. Verify that the actual substring still fits the destination.
+ for(let i=cuts.length-1;i>=0;i--){
+  const {end,next}=cuts[i];
+  if(next===0)continue;
+  const text=source.slice(0,end);
+  if(layoutTextBox({...e,autoWidth:false,autoHeight:false},text).textHeight<=capacity+1e-7)
+   return {text,overflow:source.slice(next)};
+ }
+ return {text:'',overflow:source};
+}

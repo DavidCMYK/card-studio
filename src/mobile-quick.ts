@@ -1,7 +1,9 @@
 import {S,templateEl,card} from './model';
 import {patchElement,repaint} from './interface';
+import {textFlowGraph,flowHeadId} from './text-flow';
 
 const selected=()=>S.selected?templateEl(S.selected):null;
+const textSource=(el:NonNullable<ReturnType<typeof selected>>)=>S.template.elements.find(e=>e.id===flowHeadId(textFlowGraph(S.template.elements),el.id))||el;
 function actionButton(label:string,command:string):HTMLButtonElement{
  const b=document.createElement('button');b.dataset.mobile=command;b.textContent=label;return b;
 }
@@ -10,10 +12,11 @@ export function renderQuickEditor(list:HTMLElement):boolean{
  list.replaceChildren();
  if(el.kind==='text'){
   const field=document.createElement('label');field.className='m-quick-label';
-  field.textContent=S.mode==='cards'?'Text on this card':'Template default text';
+  const source=textSource(el);
+  field.textContent=source.id!==el.id?'Full text from '+source.name:S.mode==='cards'?'Text on this card':'Template default text';
   const area=document.createElement('textarea');area.id='mobileQuickText';area.rows=5;
-  const value=S.mode==='cards'?card()?.values?.[el.id]:null;
-  area.value=value===undefined||value===null?el.text:String(value);
+  const value=S.mode==='cards'?card()?.values?.[source.id]:null;
+  area.value=value===undefined||value===null?source.text:String(value);
   field.append(area);list.append(field);
   const done=actionButton('Apply text','apply-text');done.className='m-quick-primary';list.append(done);
   return true;
@@ -50,10 +53,11 @@ export function performQuickAction(command:string,button:HTMLElement):boolean{
  if(command==='apply-text'&&el.kind==='text'){
   const area=document.getElementById('mobileQuickText') as HTMLTextAreaElement|null;
   if(!area)return false;
+  const source=textSource(el);
   if(S.mode==='cards'){
    const c=card();if(!c)return false;
-   c.values??={};c.values[el.id]=area.value;
-  }else patchElement(el.id,{text:area.value});
+   c.values??={};c.values[source.id]=area.value;
+  }else patchElement(source.id,{text:area.value});
  }else if(command==='assign-image'&&el.kind==='image'){
   const set=S.sets.find(x=>x.id===button.dataset.set),im=set?.images.find(x=>x.name===button.dataset.image);
   if(!set||!im)return false;

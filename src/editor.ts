@@ -74,6 +74,7 @@ function pasteElement(): boolean {
    node.name=uniqName(isMove?node.name:node.name+' copy');
    if(node.parentId)node.parentId=reference(node.parentId);
    if(node.linkedTextId)node.linkedTextId=reference(node.linkedTextId);
+   if(node.textFlowNextId)node.textFlowNextId=mapping.get(node.textFlowNextId)||(isMove&&sameTemplate?reference(node.textFlowNextId):'');
    if(node.anchorTargetId)node.anchorTargetId=reference(node.anchorTargetId);
    for(const key of ['regionLeftId','regionRightId','regionTopId','regionBottomId'] as const)if(node[key])node[key]=reference(node[key]);
    S.template.elements.push(node);
