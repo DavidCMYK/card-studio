@@ -85,7 +85,7 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   const previous=elements.get(graph.previous.get(e.id)||'');
   return previous?flow(previous).overflow:ownText(e);
  };
- const autoHeight=(e:CardElement)=>e.autoHeight===true&&!graph.next.has(e.id);
+ const autoHeight=(e:CardElement)=>e.autoHeight===true;
  const naturalText=(e:CardElement)=>layoutTextBox({...e,autoHeight:autoHeight(e)},textValue(e));
  function resolve<T>(e:CardElement,key:string,calc:()=>T,fallback:T):T{
   const k=e.id+':'+key;
@@ -104,7 +104,7 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
   if(!flowMember(graph,e.id))return {text:ownText(e),overflow:''};
   return resolve(e,'flow',()=>{
    const value=textValue(e);
-   if(e.hidden||e.includeInExport===false||!frameAncestorsVisible(e,template,ci,mode))
+   if(e.hidden||e.includeInExport===false||original.get(e.id)?.includeInExport===false||!frameAncestorsVisible(e,template,ci,mode))
     return {text:'',overflow:value};
    return splitTextForBox({...e,w:size(e,'x'),h:size(e,'y')},value);
   },{text:'',overflow:ownText(e)});
@@ -182,7 +182,24 @@ function resolver(ci:number,mode:'cards'|'template',template:CardTemplate,side:C
     size(target,a)*(isFar(sourceEdge(e,l))?1:-1);
    return Math.max(0,targetWidth+lo!-fo!);
   }
-  return intrinsicSize(e,a);
+  const natural=intrinsicSize(e,a);
+  // A threaded auto-height box grows to fit its incoming text, but an
+  // explicit vertical alignment region is a maximum, even for Start,
+  // Centre and End. Stretch and opposing anchors remain exact sizes.
+  const align=region(e,a);
+  if(a==='y'&&e.kind==='text'&&autoHeight(e)&&flowMember(graph,e.id)&&align&&align!=='none'){
+   const p=parent(e);
+   // A parent whose height is itself fitted to its children cannot impose
+   // a maximum via its implicit bottom edge. An independent visible bottom
+   // boundary can still constrain the child inside such a parent.
+   if(p&&fitAxis(p,a)){
+    const far=original.get(e.regionBottomId||'');
+    if(!far||far.id===e.id||!frameChildVisible(far,ci,mode,template,side,valueFor))return natural;
+   }
+   const available=Math.max(0,regionBoundary(e,a,true,p,!!p)-regionBoundary(e,a,false,p,!!p));
+   return Math.min(natural,available);
+  }
+  return natural;
  },e[sizeKey(a)]);
  const storedPosition=(e:CardElement,a:Axis):number=>{
   if(e.kind!=='text')return e[a];

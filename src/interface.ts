@@ -371,7 +371,8 @@ export function renderInspector(){
   panes.layout+=`<div class="inspector-action"><button class="secondary" data-action="${isolated?'finish-text-isolation':'isolate-text'}" ${e.locked?'disabled title="Unlock the text box to move it"':''}>${isolated?'Done independent editing':'Move/resize text independently'}</button></div><div class="small" style="padding:0 0 12px">Double-click (double-tap on mobile) to edit this text box without moving or resizing objects anchored to it. Their links stay intact.</div>`;
   panes.layout+=fold('text-autosize','Automatic text box sizing',
    checkbox('Auto width (expand horizontally)','autoWidth',e.autoWidth===true)+
-   (flowNext?'<div class="small">Auto height is suspended while overflow flows to the next text box.</div>':checkbox('Auto height (expand vertically)','autoHeight',e.autoHeight===true))+
+   checkbox('Auto height (expand vertically)','autoHeight',e.autoHeight===true)+
+   (flowNext||flowPrevious?'<div class="small">Linked auto-height boxes grow to fit the text, up to their vertical boundaries. Any excess flows onwards.</div>':'')+
    `<div class="small" style="padding:0 0 12px">The box grows from its text alignment. Width and Height above are the anchor dimensions.</div>`);
   panes.layout+=fold('text-gutters',`Text gutters (${unit})`,
    `<div class="fields-two">`+
